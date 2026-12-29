@@ -1,0 +1,335 @@
+/**
+ * TablasWP — Sistema de 7 Skins Profesionales + Diseño Responsivo + Edición Inline/Modal
+ * Skins: material, light, dark, minimal, prism, aurora, editorial
+ */
+
+.twp-container {
+  --twp-bg: #ffffff;
+  --twp-surface: #f8fafc;
+  --twp-text: #1e293b;
+  --twp-muted: #64748b;
+  --twp-border: #e2e8f0;
+  --twp-accent: #2563eb;
+  --twp-accent-contrast: #ffffff;
+  --twp-header-bg: #f1f5f9;
+  --twp-header-text: #0f172a;
+  --twp-row-hover: #eff6ff;
+  --twp-radius: 10px;
+  --twp-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+  --twp-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  font-family: var(--twp-font);
+  color: var(--twp-text);
+  background: var(--twp-bg);
+  border: 1px solid var(--twp-border);
+  border-radius: var(--twp-radius);
+  box-shadow: var(--twp-shadow);
+  overflow: hidden;
+  margin: 1.5rem 0;
+}
+
+/* 1. Skin: Material */
+.twp-skin-material {
+  --twp-accent: #1976d2;
+  --twp-header-bg: #1976d2;
+  --twp-header-text: #ffffff;
+  --twp-shadow: 0 4px 16px rgba(25, 118, 210, 0.14);
+}
+
+/* 2. Skin: Light */
+.twp-skin-light {
+  --twp-bg: #ffffff;
+  --twp-header-bg: #f9fafb;
+  --twp-border: #e5e7eb;
+  --twp-accent: #3b82f6;
+}
+
+/* 3. Skin: Dark */
+.twp-skin-dark {
+  --twp-bg: #0f172a;
+  --twp-surface: #1e293b;
+  --twp-text: #f1f5f9;
+  --twp-muted: #94a3b8;
+  --twp-border: #334155;
+  --twp-accent: #38bdf8;
+  --twp-accent-contrast: #0f172a;
+  --twp-header-bg: #1e293b;
+  --twp-header-text: #f8fafc;
+  --twp-row-hover: #1e293b;
+  --twp-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* 4. Skin: Minimal */
+.twp-skin-minimal {
+  --twp-border: #e2e8f0;
+  --twp-header-bg: transparent;
+  --twp-shadow: none;
+  --twp-radius: 0px;
+  border-left: none;
+  border-right: none;
+}
+
+/* 5. Skin: Prism */
+.twp-skin-prism {
+  --twp-accent: #7c3aed;
+  --twp-header-bg: linear-gradient(135deg, #4f46e5 0%, #9333ea 100%);
+  --twp-header-text: #ffffff;
+  --twp-row-hover: #f5f3ff;
+  --twp-shadow: 0 10px 25px rgba(124, 58, 237, 0.16);
+}
+
+/* 6. Skin: Aurora */
+.twp-skin-aurora {
+  --twp-accent: #0d9488;
+  --twp-header-bg: linear-gradient(135deg, #0f766e 0%, #0284c7 100%);
+  --twp-header-text: #ffffff;
+  --twp-row-hover: #f0fdfa;
+  --twp-radius: 14px;
+}
+
+/* 7. Skin: Editorial */
+.twp-skin-editorial {
+  --twp-font: Georgia, "Times New Roman", serif;
+  --twp-bg: #fffdf9;
+  --twp-header-bg: #f5f0e6;
+  --twp-header-text: #1c1917;
+  --twp-text: #292524;
+  --twp-border: #d6d3d1;
+  --twp-accent: #b45309;
+  --twp-row-hover: #fef3c7;
+  --twp-radius: 4px;
+}
+
+/* Toolbar & TableTools */
+.twp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1.1rem;
+  background: var(--twp-surface);
+  border-bottom: 1px solid var(--twp-border);
+}
+
+.twp-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.twp-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.twp-input {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--twp-border);
+  border-radius: 6px;
+  background: var(--twp-bg);
+  color: var(--twp-text);
+  font-size: 0.875rem;
+}
+
+.twp-btn {
+  padding: 0.42rem 0.75rem;
+  border: 1px solid var(--twp-border);
+  border-radius: 6px;
+  background: var(--twp-bg);
+  color: var(--twp-text);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.twp-btn:hover {
+  opacity: 0.88;
+}
+
+.twp-btn-primary {
+  background: var(--twp-accent);
+  color: var(--twp-accent-contrast);
+  border-color: transparent;
+}
+
+/* Table Core */
+.twp-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.twp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.twp-table thead th {
+  background: var(--twp-header-bg);
+  color: var(--twp-header-text);
+  text-align: left;
+  padding: 0.75rem 0.9rem;
+  font-weight: 600;
+  border-bottom: 1px solid var(--twp-border);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.twp-table thead th.twp-sortable {
+  cursor: pointer;
+}
+
+.twp-table tbody td,
+.twp-table tfoot td {
+  padding: 0.68rem 0.9rem;
+  border-bottom: 1px solid var(--twp-border);
+  vertical-align: middle;
+}
+
+.twp-table tbody tr:hover {
+  background: var(--twp-row-hover);
+}
+
+.twp-table tfoot td {
+  background: var(--twp-surface);
+  font-weight: 600;
+}
+
+.twp-cell-editable {
+  cursor: cell;
+}
+
+.twp-cell-img {
+  max-width: 56px;
+  max-height: 56px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+/* Responsive Breakpoints & Expandable Child Row */
+.twp-expand-btn {
+  background: var(--twp-accent);
+  color: var(--twp-accent-contrast);
+  border: none;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.twp-child-row td {
+  background: var(--twp-surface);
+  padding: 0.85rem 1.25rem;
+}
+
+.twp-child-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 1024px) {
+  .twp-hide-tablet {
+    display: none !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .twp-hide-mobile {
+    display: none !important;
+  }
+}
+
+/* Pagination Footer */
+.twp-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1.1rem;
+  background: var(--twp-surface);
+  font-size: 0.85rem;
+  color: var(--twp-muted);
+}
+
+/* Modal Editor */
+.twp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100000;
+  padding: 1rem;
+}
+
+.twp-modal {
+  background: var(--twp-bg);
+  color: var(--twp-text);
+  border-radius: 12px;
+  width: 100%;
+  max-width: 560px;
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 1.25rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+}
+
+.twp-modal-field {
+  margin-bottom: 0.85rem;
+}
+
+.twp-modal-field label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.twp-modal-field input,
+.twp-modal-field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.twp-alert {
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+
+.twp-alert-error {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.twp-alert-warning {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+@media print {
+  .twp-toolbar,
+  .twp-footer,
+  .twp-col-actions {
+    display: none !important;
+  }
+  .twp-container {
+    box-shadow: none;
+    border: none;
+  }
+}

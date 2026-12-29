@@ -1,0 +1,22 @@
+{
+  "name": "tablaswp-assets",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Assets React/ES6+ y sistema de 7 Skins para TablasWP con build Vite preparado para minificación y ofuscación en producción.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:prod": "OBFUSCATE=true vite build"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "javascript-obfuscator": "^4.1.1",
+    "terser": "^5.31.6",
+    "vite": "^5.4.0"
+  }
+}

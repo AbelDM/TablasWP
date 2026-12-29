@@ -1,0 +1,42 @@
+# Dependencias
+/vendor/
+/node_modules/
+
+# Compilados y empaquetados de producción
+/assets/dist/
+/build/
+/releases/
+*.zip
+*.tar.gz
+
+# Variables de entorno y secretos (NUNCA versionar)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+service-account*.json
+credentials*.json
+
+# Caché y herramientas de análisis/pruebas
+/.phpunit.result.cache
+/.phpstan.cache
+/coverage/
+composer.phar
+
+# Logs y archivos temporales
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+
+# Sistema operativo e IDEs
+.DS_Store
+Thumbs.db
+desktop.ini
+/.idea/
+/.vscode/
+*.sublime-project
+*.sublime-workspace
