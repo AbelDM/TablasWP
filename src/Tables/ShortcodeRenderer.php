@@ -125,6 +125,7 @@ final class ShortcodeRenderer
             'perPage'       => (int) ($settings['rows_per_page'] ?? 25),
             'tableTools'    => $settings['table_tools'] ?? ['copy', 'csv', 'txt', 'excel', 'json', 'print'],
             'texts'         => is_array($settings['texts'] ?? null) ? $settings['texts'] : [],
+            'buttonIcons'   => is_array($settings['button_icons'] ?? null) ? $settings['button_icons'] : [],
             'styleConfig'   => is_array($settings['style_config'] ?? null) ? $settings['style_config'] : [],
             'columns'       => $table['columns'] ?? [],
             'restUrl'       => esc_url_raw(rest_url('tablaswp/v1')),

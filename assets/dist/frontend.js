@@ -30,7 +30,29 @@
     return Number.isFinite(num) ? num : 0;
   }
 
-  function renderCellHtml(col, rawValue) {
+  const ICONS = {
+    none: '',
+    download: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    csv: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>',
+    txt: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="12" y1="17" x2="8" y2="17"/></svg>',
+    excel: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>',
+    json: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
+    print: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+    link: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+    chevronLeft: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
+    chevronRight: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+    chevronDown: '<svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+  };
+
+  function getIconSvg(name) {
+    if (!name || name === 'none') return '';
+    return ICONS[name] || '';
+  }
+
+  function renderCellHtml(col, rawValue, buttonIcons) {
     const str = String(rawValue ?? '');
     if (!str) return '';
     if (str.includes('twp-woo-atc')) return str;
@@ -43,10 +65,12 @@
       case 'image':
         return `<img src="${escHtml(str)}" alt="${escHtml(col.display_header || '')}" class="twp-cell-img" loading="lazy" />`;
       case 'attachment':
-        return `<a href="${escHtml(str)}" target="_blank" rel="noopener noreferrer" class="twp-btn">Descargar</a>`;
-      case 'button':
+        return `<a href="${escHtml(str)}" target="_blank" rel="noopener noreferrer" class="twp-btn">${getIconSvg(buttonIcons?.cell_btn || 'download')}Descargar</a>`;
+      case 'button': {
         if (str.trim().startsWith('<')) return str;
-        return `<a href="${escHtml(str)}" class="twp-btn twp-btn-primary" target="_blank" rel="noopener noreferrer">${escHtml(col.settings?.button_label || 'Abrir')}</a>`;
+        const iconHtml = getIconSvg(buttonIcons?.cell_btn ?? 'link');
+        return `<a href="${escHtml(str)}" class="twp-btn twp-btn-primary" target="_blank" rel="noopener noreferrer">${iconHtml}${escHtml(col.settings?.button_label || 'Abrir')}</a>`;
+      }
       default:
         return escHtml(str);
     }
@@ -202,6 +226,14 @@
       }
     });
 
+    // Asegurar que botones primarios y enlaces-botón respeten los colores de botón configurados.
+    if (styleConfig.btn_bg) {
+      container.style.setProperty('--twp-btn-primary-bg', String(styleConfig.btn_bg));
+    }
+    if (styleConfig.btn_color) {
+      container.style.setProperty('--twp-btn-primary-color', String(styleConfig.btn_color));
+    }
+
     if (styleConfig.title_size) container.style.setProperty('--twp-title-size', `${Number(styleConfig.title_size)}px`);
     if (styleConfig.text_size) container.style.setProperty('--twp-text-size', `${Number(styleConfig.text_size)}px`);
     if (styleConfig.btn_size) container.style.setProperty('--twp-btn-size', `${Number(styleConfig.btn_size)}px`);
@@ -225,17 +257,28 @@
 
     const tx = {
       search_placeholder: 'Buscar...',
+      btn_export: 'Exportar',
       btn_copy: 'Copiar',
       btn_csv: 'CSV',
       btn_txt: 'TXT',
       btn_excel: 'Excel',
       btn_json: 'JSON',
       btn_print: 'Imprimir / PDF',
-      btn_add_row: '+ Nueva fila',
+      btn_add_row: 'Nueva fila',
       empty_text: 'No se encontraron registros.',
       prev_text: 'Anterior',
       next_text: 'Siguiente',
       ...(config.texts || {}),
+    };
+
+    const btnIcons = {
+      export: 'download',
+      print: 'print',
+      add_row: 'plus',
+      prev: 'chevronLeft',
+      next: 'chevronRight',
+      cell_btn: 'link',
+      ...(config.buttonIcons || {}),
     };
 
     const showTitle = config.showTitle !== false;
@@ -405,19 +448,30 @@
       const styleTag = container.querySelector('style');
       const preservedStyle = styleTag ? styleTag.outerHTML : '';
 
+      const hasExportOptions = ['copy', 'csv', 'txt', 'excel', 'json'].some((k) => tools.includes(k));
+
       container.innerHTML = `${preservedStyle}
         <div class="twp-grid-root">
           <div class="twp-toolbar">
             ${showTitle ? `<h3 class="twp-title">${escHtml(config.title || '')}</h3>` : '<div></div>'}
             <div class="twp-toolbar-actions">
               <input type="search" class="twp-input twp-global-search" placeholder="${escHtml(tx.search_placeholder)}" value="${escHtml(state.search)}" />
-              ${tools.includes('copy') ? `<button type="button" class="twp-btn twp-tool-copy">${escHtml(tx.btn_copy)}</button>` : ''}
-              ${tools.includes('csv') ? `<button type="button" class="twp-btn twp-tool-csv">${escHtml(tx.btn_csv)}</button>` : ''}
-              ${tools.includes('txt') ? `<button type="button" class="twp-btn twp-tool-txt">${escHtml(tx.btn_txt)}</button>` : ''}
-              ${tools.includes('excel') ? `<button type="button" class="twp-btn twp-tool-excel">${escHtml(tx.btn_excel)}</button>` : ''}
-              ${tools.includes('json') ? `<button type="button" class="twp-btn twp-tool-json">${escHtml(tx.btn_json)}</button>` : ''}
-              ${tools.includes('print') || tools.includes('pdf') ? `<button type="button" class="twp-btn twp-tool-print">${escHtml(tx.btn_print)}</button>` : ''}
-              ${config.editable ? `<button type="button" class="twp-btn twp-btn-primary twp-add-row">${escHtml(tx.btn_add_row)}</button>` : ''}
+              ${
+                hasExportOptions
+                  ? `<div class="twp-export-dropdown">
+                      <button type="button" class="twp-btn twp-export-toggle">${getIconSvg(btnIcons.export)}<span>${escHtml(tx.btn_export)}</span>${ICONS.chevronDown}</button>
+                      <div class="twp-export-menu">
+                        ${tools.includes('csv') ? `<button type="button" class="twp-export-item twp-tool-csv">${ICONS.csv}<span>${escHtml(tx.btn_csv)}</span></button>` : ''}
+                        ${tools.includes('txt') ? `<button type="button" class="twp-export-item twp-tool-txt">${ICONS.txt}<span>${escHtml(tx.btn_txt)}</span></button>` : ''}
+                        ${tools.includes('excel') ? `<button type="button" class="twp-export-item twp-tool-excel">${ICONS.excel}<span>${escHtml(tx.btn_excel)}</span></button>` : ''}
+                        ${tools.includes('json') ? `<button type="button" class="twp-export-item twp-tool-json">${ICONS.json}<span>${escHtml(tx.btn_json)}</span></button>` : ''}
+                        ${tools.includes('copy') ? `<button type="button" class="twp-export-item twp-tool-copy">${ICONS.copy}<span>${escHtml(tx.btn_copy)}</span></button>` : ''}
+                      </div>
+                    </div>`
+                  : ''
+              }
+              ${tools.includes('print') || tools.includes('pdf') ? `<button type="button" class="twp-btn twp-tool-print">${getIconSvg(btnIcons.print)}<span>${escHtml(tx.btn_print)}</span></button>` : ''}
+              ${config.editable ? `<button type="button" class="twp-btn twp-btn-primary twp-add-row">${getIconSvg(btnIcons.add_row)}<span>${escHtml(tx.btn_add_row)}</span></button>` : ''}
             </div>
           </div>
           ${state.toast ? `<div class="twp-alert">${escHtml(state.toast)}</div>` : ''}
@@ -456,7 +510,7 @@
                                     .map(([k, v]) => `${k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}:${v}`)
                                     .join(';')
                                 : '';
-                              html += `<td class="${escHtml(col.css_class || '')} ${escHtml(cellFmt.css_class || '')} ${hide} ${canInline ? 'twp-cell-editable' : ''}" style="${escHtml(inlineStyle)}" data-row-idx="${idx}" data-col-key="${escHtml(key)}">${renderCellHtml(col, row[key])}</td>`;
+                              html += `<td class="${escHtml(col.css_class || '')} ${escHtml(cellFmt.css_class || '')} ${hide} ${canInline ? 'twp-cell-editable' : ''}" style="${escHtml(inlineStyle)}" data-row-idx="${idx}" data-col-key="${escHtml(key)}">${renderCellHtml(col, row[key], btnIcons)}</td>`;
                             });
                             if (config.editable) {
                               html += `<td class="twp-col-actions"><button type="button" class="twp-btn twp-edit-row" data-idx="${idx}">Editar</button> <button type="button" class="twp-btn twp-del-row" data-id="${Number(row._row_id || 0)}">Eliminar</button></td>`;
@@ -485,9 +539,9 @@
               <select class="twp-input twp-per-page">
                 ${[10, 25, 50, 100].map((s) => `<option value="${s}" ${s === state.perPage ? 'selected' : ''}>${s} / pág</option>`).join('')}
               </select>
-              <button type="button" class="twp-btn twp-prev-page" ${state.page <= 1 ? 'disabled' : ''}>${escHtml(tx.prev_text)}</button>
+              <button type="button" class="twp-btn twp-prev-page" ${state.page <= 1 ? 'disabled' : ''}>${getIconSvg(btnIcons.prev)}<span>${escHtml(tx.prev_text)}</span></button>
               <span>Página ${state.page} de ${totalPages}</span>
-              <button type="button" class="twp-btn twp-next-page" ${state.page >= totalPages ? 'disabled' : ''}>${escHtml(tx.next_text)}</button>
+              <button type="button" class="twp-btn twp-next-page" ${state.page >= totalPages ? 'disabled' : ''}><span>${escHtml(tx.next_text)}</span>${getIconSvg(btnIcons.next)}</button>
             </div>
           </div>
         </div>`;
@@ -534,7 +588,25 @@
         }
       });
 
+      // Export dropdown toggle
+      const expDropdown = container.querySelector('.twp-export-dropdown');
+      const expToggle = container.querySelector('.twp-export-toggle');
+      if (expDropdown && expToggle) {
+        expToggle.addEventListener('click', (e) => {
+          e.stopPropagation();
+          expDropdown.classList.toggle('is-open');
+        });
+        document.addEventListener(
+          'click',
+          () => {
+            expDropdown.classList.remove('is-open');
+          },
+          { once: false }
+        );
+      }
+
       container.querySelector('.twp-tool-copy')?.addEventListener('click', async () => {
+        expDropdown?.classList.remove('is-open');
         const header = visibleCols.map((c) => c.display_header || c.orig_header).join('\t');
         const body = state.rows.map((r) => visibleCols.map((c) => stripTags(r[c.orig_header] ?? '')).join('\t')).join('\n');
         await navigator.clipboard.writeText(`${header}\n${body}`);
@@ -545,10 +617,22 @@
           render();
         }, 2000);
       });
-      container.querySelector('.twp-tool-csv')?.addEventListener('click', () => exportCsv(visibleCols, state.rows, config.title));
-      container.querySelector('.twp-tool-txt')?.addEventListener('click', () => exportTxt(visibleCols, state.rows, config.title));
-      container.querySelector('.twp-tool-excel')?.addEventListener('click', () => exportExcel(visibleCols, state.rows, config.title));
-      container.querySelector('.twp-tool-json')?.addEventListener('click', () => exportJson(visibleCols, state.rows, config.title));
+      container.querySelector('.twp-tool-csv')?.addEventListener('click', () => {
+        expDropdown?.classList.remove('is-open');
+        exportCsv(visibleCols, state.rows, config.title);
+      });
+      container.querySelector('.twp-tool-txt')?.addEventListener('click', () => {
+        expDropdown?.classList.remove('is-open');
+        exportTxt(visibleCols, state.rows, config.title);
+      });
+      container.querySelector('.twp-tool-excel')?.addEventListener('click', () => {
+        expDropdown?.classList.remove('is-open');
+        exportExcel(visibleCols, state.rows, config.title);
+      });
+      container.querySelector('.twp-tool-json')?.addEventListener('click', () => {
+        expDropdown?.classList.remove('is-open');
+        exportJson(visibleCols, state.rows, config.title);
+      });
       container.querySelector('.twp-tool-print')?.addEventListener('click', () =>
         printTableOnly(config.title, showTitle, visibleCols, state.rows, state.totals)
       );

@@ -393,6 +393,7 @@
         custom_css: '',
         table_tools: ['copy', 'csv', 'txt', 'excel', 'json', 'print'],
         texts: {},
+        button_icons: {},
         style_config: {},
       },
       columns: [
@@ -412,6 +413,7 @@
           if (!table.source_config || typeof table.source_config !== 'object') table.source_config = {};
           if (!table.settings || typeof table.settings !== 'object') table.settings = {};
           if (!table.settings.texts || typeof table.settings.texts !== 'object') table.settings.texts = {};
+          if (!table.settings.button_icons || typeof table.settings.button_icons !== 'object') table.settings.button_icons = {};
           if (!table.settings.style_config || typeof table.settings.style_config !== 'object') table.settings.style_config = {};
           if (table.settings.show_title === undefined) table.settings.show_title = true;
           await loadRows();
@@ -792,19 +794,51 @@
             <h3 style="margin:18px 0 10px;font-size:14px;">5. Textos y Etiquetas Configurables</h3>
             <div class="twp-form-grid" style="margin-bottom:18px;">
               <div class="twp-field"><label>Placeholder buscador</label><input type="text" data-tx="search_placeholder" value="${esc(tx.search_placeholder || 'Buscar...')}" /></div>
-              <div class="twp-field"><label>Botón Copiar</label><input type="text" data-tx="btn_copy" value="${esc(tx.btn_copy || 'Copiar')}" /></div>
-              <div class="twp-field"><label>Botón CSV</label><input type="text" data-tx="btn_csv" value="${esc(tx.btn_csv || 'CSV')}" /></div>
-              <div class="twp-field"><label>Botón TXT</label><input type="text" data-tx="btn_txt" value="${esc(tx.btn_txt || 'TXT')}" /></div>
-              <div class="twp-field"><label>Botón Excel</label><input type="text" data-tx="btn_excel" value="${esc(tx.btn_excel || 'Excel')}" /></div>
-              <div class="twp-field"><label>Botón JSON</label><input type="text" data-tx="btn_json" value="${esc(tx.btn_json || 'JSON')}" /></div>
+              <div class="twp-field"><label>Botón principal Exportar</label><input type="text" data-tx="btn_export" value="${esc(tx.btn_export || 'Exportar')}" /></div>
+              <div class="twp-field"><label>Opción Copiar</label><input type="text" data-tx="btn_copy" value="${esc(tx.btn_copy || 'Copiar')}" /></div>
+              <div class="twp-field"><label>Opción CSV</label><input type="text" data-tx="btn_csv" value="${esc(tx.btn_csv || 'CSV')}" /></div>
+              <div class="twp-field"><label>Opción TXT</label><input type="text" data-tx="btn_txt" value="${esc(tx.btn_txt || 'TXT')}" /></div>
+              <div class="twp-field"><label>Opción Excel</label><input type="text" data-tx="btn_excel" value="${esc(tx.btn_excel || 'Excel')}" /></div>
+              <div class="twp-field"><label>Opción JSON</label><input type="text" data-tx="btn_json" value="${esc(tx.btn_json || 'JSON')}" /></div>
               <div class="twp-field"><label>Botón Imprimir / PDF</label><input type="text" data-tx="btn_print" value="${esc(tx.btn_print || 'Imprimir / PDF')}" /></div>
-              <div class="twp-field"><label>Botón Nueva fila</label><input type="text" data-tx="btn_add_row" value="${esc(tx.btn_add_row || '+ Nueva fila')}" /></div>
+              <div class="twp-field"><label>Botón Nueva fila</label><input type="text" data-tx="btn_add_row" value="${esc(tx.btn_add_row || 'Nueva fila')}" /></div>
               <div class="twp-field"><label>Texto sin registros</label><input type="text" data-tx="empty_text" value="${esc(tx.empty_text || 'No se encontraron registros.')}" /></div>
               <div class="twp-field"><label>Botón Anterior</label><input type="text" data-tx="prev_text" value="${esc(tx.prev_text || 'Anterior')}" /></div>
               <div class="twp-field"><label>Botón Siguiente</label><input type="text" data-tx="next_text" value="${esc(tx.next_text || 'Siguiente')}" /></div>
             </div>
 
-            <h3 style="margin:18px 0 10px;font-size:14px;">6. Comportamiento y CSS Personalizado</h3>
+            <h3 style="margin:18px 0 10px;font-size:14px;">6. Íconos de Botones</h3>
+            ${(() => {
+              const bi = table.settings.button_icons || {};
+              const iconChoices = [
+                { v: 'none', l: 'Sin ícono' },
+                { v: 'download', l: 'Descargar' },
+                { v: 'print', l: 'Imprimir' },
+                { v: 'plus', l: 'Más (+)' },
+                { v: 'link', l: 'Enlace externo' },
+                { v: 'eye', l: 'Ver (Ojo)' },
+                { v: 'copy', l: 'Copiar' },
+                { v: 'chevronLeft', l: 'Flecha izquierda' },
+                { v: 'chevronRight', l: 'Flecha derecha' },
+              ];
+              const renderIconSelect = (key, label, def) => `
+                <div class="twp-field">
+                  <label>${label}</label>
+                  <select data-bicon="${key}">
+                    ${iconChoices.map((o) => `<option value="${o.v}" ${(bi[key] || def) === o.v ? 'selected' : ''}>${o.l}</option>`).join('')}
+                  </select>
+                </div>`;
+              return `<div class="twp-form-grid" style="margin-bottom:18px;">
+                ${renderIconSelect('export', 'Ícono botón Exportar', 'download')}
+                ${renderIconSelect('print', 'Ícono botón Imprimir / PDF', 'print')}
+                ${renderIconSelect('add_row', 'Ícono botón Nueva fila', 'plus')}
+                ${renderIconSelect('cell_btn', 'Ícono botones de celda (enlace/descarga)', 'link')}
+                ${renderIconSelect('prev', 'Ícono botón Anterior', 'chevronLeft')}
+                ${renderIconSelect('next', 'Ícono botón Siguiente', 'chevronRight')}
+              </div>`;
+            })()}
+
+            <h3 style="margin:18px 0 10px;font-size:14px;">7. Comportamiento y CSS Personalizado</h3>
             <div class="twp-form-grid">
               <div class="twp-field"><label>Filas por página</label><input type="number" min="5" max="200" id="twp-f-perpage" value="${esc(table.settings?.rows_per_page || 25)}" /></div>
               <div class="twp-field"><label>Caché TTL (segundos)</label><input type="number" min="0" id="twp-f-cache" value="${esc(table.cache_ttl || 0)}" /></div>
@@ -857,6 +891,7 @@
             perPage: Number(table.settings?.rows_per_page || 25),
             tableTools: ['copy', 'csv', 'txt', 'excel', 'json', 'print'],
             texts: table.settings?.texts || {},
+            buttonIcons: table.settings?.button_icons || {},
             styleConfig: table.settings?.style_config || {},
             columns: table.columns,
             restUrl: REST,
@@ -1069,6 +1104,12 @@
         el.addEventListener('input', (e) => {
           if (!table.settings.texts) table.settings.texts = {};
           table.settings.texts[el.dataset.tx] = e.target.value;
+        });
+      });
+      root.querySelectorAll('[data-bicon]').forEach((el) => {
+        el.addEventListener('change', (e) => {
+          if (!table.settings.button_icons) table.settings.button_icons = {};
+          table.settings.button_icons[el.dataset.bicon] = e.target.value;
         });
       });
       root.querySelector('#twp-f-perpage')?.addEventListener('input', (e) => (table.settings.rows_per_page = Number(e.target.value) || 25));
