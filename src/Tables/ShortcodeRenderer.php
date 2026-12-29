@@ -107,8 +107,15 @@ final class ShortcodeRenderer
             wp_enqueue_script('tablaswp-frontend');
         }
 
+        $columns          = is_array($table['columns'] ?? null) ? $table['columns'] : [];
+        $has_editable_col = $columns === [] || count(array_filter(
+            $columns,
+            static fn(array $c): bool => !empty($c['editable']) && ($c['column_type'] ?? '') !== 'formula'
+        )) > 0;
+
         $can_edit_rows = $this->license->canCreateOrEdit()
             && !empty($table['editable'])
+            && $has_editable_col
             && (current_user_can('manage_options') || current_user_can('tablaswp_edit_tables') || current_user_can('tablaswp_edit_rows'));
 
         $settings = is_array($table['settings'] ?? null) ? $table['settings'] : [];

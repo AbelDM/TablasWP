@@ -477,7 +477,10 @@
       const tools = Array.isArray(config.tableTools) ? config.tableTools : ['copy', 'csv', 'txt', 'excel', 'json', 'print'];
       const totalPages = Math.max(1, Math.ceil(state.filteredRecords / state.perPage));
       const hasTotals = Object.keys(state.totals).length > 0;
-      const colSpan = visibleCols.length + (config.editable ? 1 : 0);
+      const hasEditableCols =
+        visibleCols.length === 0 || visibleCols.some((c) => c.editable !== false && c.column_type !== 'formula');
+      const canEditUi = Boolean(config.editable) && hasEditableCols;
+      const colSpan = visibleCols.length + (canEditUi ? 1 : 0);
 
       const styleTag = container.querySelector('style');
       const preservedStyle = styleTag ? styleTag.outerHTML : '';
@@ -505,7 +508,7 @@
                   : ''
               }
               ${tools.includes('print') || tools.includes('pdf') ? `<button type="button" class="twp-btn twp-tool-print">${getIconSvg(btnIcons.print)}<span>${escHtml(tx.btn_print)}</span></button>` : ''}
-              ${config.editable ? `<button type="button" class="twp-btn twp-btn-primary twp-add-row">${getIconSvg(btnIcons.add_row)}<span>${escHtml(tx.btn_add_row)}</span></button>` : ''}
+              ${canEditUi ? `<button type="button" class="twp-btn twp-btn-primary twp-add-row">${getIconSvg(btnIcons.add_row)}<span>${escHtml(tx.btn_add_row)}</span></button>` : ''}
             </div>
           </div>
           ${state.toast ? `<div class="twp-alert">${escHtml(state.toast)}</div>` : ''}
@@ -521,7 +524,7 @@
                       return `<th class="${col.sortable !== false ? 'twp-sortable' : ''} ${hide}" data-sort="${escHtml(col.orig_header)}">${escHtml(col.display_header || col.orig_header)}${arrow}</th>`;
                     })
                     .join('')}
-                  ${config.editable ? '<th class="twp-col-actions">Acciones</th>' : ''}
+                  ${canEditUi ? '<th class="twp-col-actions">Acciones</th>' : ''}
                 </tr>
               </thead>
               <tbody>
@@ -538,16 +541,17 @@
                               const key = col.orig_header;
                               const cellFmt = fmt.cells?.[key] || {};
                               const hide = Array.isArray(col.responsive_hide) ? col.responsive_hide.map((b) => `twp-hide-${b}`).join(' ') : '';
-                              const canInline = config.inlineEditing && col.editable !== false && col.column_type !== 'formula';
+                              const canInline = canEditUi && config.inlineEditing && col.editable !== false && col.column_type !== 'formula';
                               const inlineStyle = cellFmt.style
                                 ? Object.entries(cellFmt.style)
                                     .map(([k, v]) => `${k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}:${v}`)
                                     .join(';')
                                 : '';
-                              html += `<td class="${escHtml(col.css_class || '')} ${escHtml(cellFmt.css_class || '')} ${hide} ${canInline ? 'twp-cell-editable' : ''}" style="${escHtml(inlineStyle)}" data-row-idx="${idx}" data-col-key="${escHtml(key)}">${renderCellHtml(col, row[key], btnIcons)}</td>`;
+                              const colLabel = col.display_header || col.orig_header;
+                              html += `<td class="${escHtml(col.css_class || '')} ${escHtml(cellFmt.css_class || '')} ${hide} ${canInline ? 'twp-cell-editable' : ''}" style="${escHtml(inlineStyle)}" data-label="${escHtml(colLabel)}" data-row-idx="${idx}" data-col-key="${escHtml(key)}">${renderCellHtml(col, row[key], btnIcons)}</td>`;
                             });
-                            if (config.editable) {
-                              html += `<td class="twp-col-actions"><button type="button" class="twp-btn twp-edit-row" data-idx="${idx}">Editar</button> <button type="button" class="twp-btn twp-del-row" data-id="${Number(row._row_id || 0)}">Eliminar</button></td>`;
+                            if (canEditUi) {
+                              html += `<td class="twp-col-actions" data-label="Acciones"><button type="button" class="twp-btn twp-edit-row" data-idx="${idx}">Editar</button> <button type="button" class="twp-btn twp-del-row" data-id="${Number(row._row_id || 0)}">Eliminar</button></td>`;
                             }
                             html += '</tr>';
                             return html;
@@ -560,9 +564,10 @@
                   ? `<tfoot><tr>${visibleCols
                       .map((c) => {
                         const t = state.totals[c.orig_header];
-                        return `<td>${t ? escHtml(`${t.operation}: ${t.value}`) : ''}</td>`;
+                        const colLabel = c.display_header || c.orig_header;
+                        return `<td data-label="${escHtml(colLabel)}">${t ? escHtml(`${t.operation}: ${t.value}`) : ''}</td>`;
                       })
-                      .join('')}${config.editable ? '<td class="twp-col-actions"></td>' : ''}</tr></tfoot>`
+                      .join('')}${canEditUi ? '<td class="twp-col-actions"></td>' : ''}</tr></tfoot>`
                   : ''
               }
             </table>

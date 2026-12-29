@@ -380,8 +380,8 @@
       table_type: 'simple',
       source_config: {},
       server_side: false,
-      editable: true,
-      inline_editing: true,
+      editable: false,
+      inline_editing: false,
       user_only_rows: false,
       skin: cfg.defaultSkin || 'material',
       responsive: true,
@@ -983,14 +983,18 @@
       if (activeTab === 'preview' && tableId > 0) {
         const prevEl = root.querySelector('#twp-live-table-preview');
         if (prevEl && window.TablasWPFrontend?.bootstrapAll) {
+          const hasEditableCol =
+            table.columns.length === 0 ||
+            table.columns.some((c) => c.editable !== false && c.column_type !== 'formula');
+          const previewEditable = Boolean(table.editable) && hasEditableCol;
           prevEl.dataset.config = JSON.stringify({
             tableId,
             title: table.title,
             showTitle: table.settings?.show_title !== false,
             skin: table.skin,
             serverSide: Boolean(table.server_side),
-            editable: Boolean(table.editable),
-            inlineEditing: Boolean(table.inline_editing),
+            editable: previewEditable,
+            inlineEditing: previewEditable && Boolean(table.inline_editing),
             responsive: table.responsive !== false,
             perPage: Number(table.settings?.rows_per_page || 25),
             tableTools: ['copy', 'csv', 'txt', 'excel', 'json', 'print'],

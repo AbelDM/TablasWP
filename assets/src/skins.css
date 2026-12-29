@@ -388,20 +388,34 @@
   border-radius: 0 0 var(--twp-radius) var(--twp-radius);
 }
 
-/* Responsive Breakpoints */
+/* Responsive Breakpoints (Tablets & Móviles) */
 @media (max-width: 1024px) {
   .twp-hide-tablet {
     display: none !important;
   }
+  .twp-toolbar {
+    padding: 0.55rem 0.7rem;
+  }
   .twp-global-search {
-    min-width: 220px;
-    width: 260px;
+    min-width: 200px;
+    width: 240px;
+    flex: 1 1 200px;
+  }
+  .twp-table thead th,
+  .twp-table tbody td,
+  .twp-table tfoot td {
+    padding: 0.4rem 0.55rem;
+    font-size: 12.5px;
   }
 }
 
 @media (max-width: 768px) {
   .twp-hide-mobile {
     display: none !important;
+  }
+  .twp-container {
+    max-width: 100%;
+    min-width: 0;
   }
   .twp-toolbar {
     flex-direction: column;
@@ -421,11 +435,67 @@
     right: auto;
     left: 0;
   }
-  .twp-table thead th,
+
+  /* Transformación responsiva en tarjetas apiladas para móviles */
+  .twp-table-scroll {
+    overflow-x: visible;
+    padding: 0.5rem;
+  }
+  .twp-table,
+  .twp-table tbody,
+  .twp-table tfoot,
+  .twp-table tr,
+  .twp-table td {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .twp-table thead {
+    display: none;
+  }
+  .twp-table tbody tr,
+  .twp-table tfoot tr {
+    background: var(--twp-bg) !important;
+    border: 1px solid var(--twp-border);
+    border-radius: 8px;
+    margin-bottom: 0.65rem;
+    padding: 0.35rem 0.65rem;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+  }
   .twp-table tbody td,
   .twp-table tfoot td {
-    padding: 0.38rem 0.55rem;
-    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.42rem 0;
+    border-bottom: 1px dashed var(--twp-border);
+    text-align: right;
+    word-break: break-word;
+    font-size: 12.5px;
+  }
+  .twp-table tbody td:last-child,
+  .twp-table tfoot td:last-child {
+    border-bottom: none;
+  }
+  .twp-table tbody td::before,
+  .twp-table tfoot td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    color: var(--twp-muted);
+    text-align: left;
+    flex: 0 0 auto;
+    max-width: 46%;
+  }
+  .twp-table tbody td[colspan] {
+    display: block;
+    text-align: center;
+  }
+  .twp-table tbody td[colspan]::before {
+    display: none;
+  }
+  .twp-table tfoot td:empty {
+    display: none;
   }
   .twp-footer {
     flex-direction: column;

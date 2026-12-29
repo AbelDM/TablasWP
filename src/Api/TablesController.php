@@ -414,11 +414,10 @@ final class TablesController
             $this->tables->saveColumns($id, $columns);
         }
 
-        // Asegurar que la tabla con datos importados quede en modo editable local (simple).
+        // Asegurar que la tabla con datos importados quede respaldada en BD local (simple),
+        // respetando la preferencia del usuario sobre edición en frontend.
         $this->tables->update($id, [
-            'table_type'     => 'simple',
-            'editable'       => 1,
-            'inline_editing' => 1,
+            'table_type' => 'simple',
         ]);
 
         $imported = 0;
