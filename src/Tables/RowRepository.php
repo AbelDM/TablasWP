@@ -124,10 +124,14 @@ final class RowRepository
         $owner     = $owner_user_id ?? $user_id;
 
         if ($row_index === null) {
-            $max = (int) $this->wpdb->get_var(
-                $this->wpdb->prepare("SELECT COALESCE(MAX(row_index), 0) FROM {$this->rows_table} WHERE table_id = %d", $table_id)
+            // Desplazar filas existentes para que la nueva fila aparezca primero (row_index = 1).
+            $this->wpdb->query(
+                $this->wpdb->prepare(
+                    "UPDATE {$this->rows_table} SET row_index = row_index + 1 WHERE table_id = %d",
+                    $table_id
+                )
             );
-            $row_index = $max + 1;
+            $row_index = 1;
         }
 
         $json = wp_json_encode($sanitized);

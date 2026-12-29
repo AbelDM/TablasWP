@@ -404,6 +404,114 @@
     };
 
     let rowsList = [];
+    let rowsSearch = '';
+    let rowsSearchTimer = null;
+
+    function normalizeDateForInput(val) {
+      const str = String(val ?? '').trim();
+      if (!str) return '';
+      if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+      const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+      return str;
+    }
+
+    function getAdminInputType(col) {
+      switch (col.column_type) {
+        case 'date':
+          return 'date';
+        case 'int':
+        case 'float':
+          return 'number';
+        case 'email':
+          return 'email';
+        case 'link':
+        case 'image':
+        case 'button':
+        case 'attachment':
+          return 'url';
+        default:
+          return 'text';
+      }
+    }
+
+    function openAdminRowModal(rowObj) {
+      const isEdit = Boolean(rowObj && rowObj._row_id);
+      const editableCols = table.columns.filter((c) => c.column_type !== 'formula');
+      const backdrop = document.createElement('div');
+      backdrop.className = 'twp-admin-modal-backdrop';
+      backdrop.innerHTML = `
+        <div class="twp-admin-modal" role="dialog" aria-modal="true">
+          <div class="twp-admin-modal-header">
+            <h3>${isEdit ? `Editar Fila #${rowObj._row_id}` : 'Agregar Nueva Fila'}</h3>
+            <button type="button" class="twp-admin-modal-close" aria-label="Cerrar">✕</button>
+          </div>
+          <form class="twp-admin-row-form">
+            <div class="twp-form-grid">
+              ${editableCols
+                .map((c) => {
+                  const inputType = getAdminInputType(c);
+                  const rawVal = rowObj ? rowObj[c.orig_header] ?? '' : '';
+                  const val = inputType === 'date' ? normalizeDateForInput(rawVal) : rawVal;
+                  const stepAttr = c.column_type === 'float' ? ' step="any"' : '';
+                  return `
+                    <div class="twp-field">
+                      <label>${esc(c.display_header || c.orig_header)} <span style="color:#94a3b8;font-weight:400;font-size:11px;">(${esc(c.column_type)})</span></label>
+                      <input type="${inputType}"${stepAttr} name="${esc(c.orig_header)}" value="${esc(val)}" />
+                    </div>`;
+                })
+                .join('')}
+            </div>
+            <div class="twp-admin-modal-footer">
+              <button type="button" class="button twp-admin-modal-cancel">Cancelar</button>
+              <button type="submit" class="button button-primary">${isEdit ? 'Guardar cambios' : 'Agregar fila'}</button>
+            </div>
+          </form>
+        </div>`;
+
+      const close = () => backdrop.remove();
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) close();
+      });
+      backdrop.querySelector('.twp-admin-modal-close').addEventListener('click', close);
+      backdrop.querySelector('.twp-admin-modal-cancel').addEventListener('click', close);
+
+      backdrop.querySelector('.twp-admin-row-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const submitBtn = e.target.querySelector('button[type="submit"]');
+        submitBtn.disabled = true;
+        const fd = new FormData(e.target);
+        const data = {};
+        editableCols.forEach((c) => {
+          data[c.orig_header] = fd.get(c.orig_header) ?? '';
+        });
+
+        try {
+          if (isEdit) {
+            await api(`/tables/${tableId}/rows/${rowObj._row_id}`, {
+              method: 'PUT',
+              body: JSON.stringify({ data }),
+            });
+          } else {
+            await api(`/tables/${tableId}/rows`, {
+              method: 'POST',
+              body: JSON.stringify({ data }),
+            });
+          }
+          close();
+          await loadRows();
+          render();
+          showNotice(root, isEdit ? 'Fila actualizada correctamente.' : 'Nueva fila agregada al inicio de la tabla.', 'success');
+        } catch (err) {
+          submitBtn.disabled = false;
+          window.alert(err.message);
+        }
+      });
+
+      document.body.appendChild(backdrop);
+      const firstInput = backdrop.querySelector('input');
+      if (firstInput) firstInput.focus();
+    }
 
     async function loadExisting() {
       if (tableId > 0) {
@@ -430,7 +538,7 @@
       try {
         const res = await api(`/tables/${tableId}/query`, {
           method: 'POST',
-          body: JSON.stringify({ page: 1, per_page: 200 }),
+          body: JSON.stringify({ page: 1, per_page: 200, search: rowsSearch }),
         });
         rowsList = Array.isArray(res.data) ? res.data : [];
       } catch (_e) {
@@ -668,10 +776,10 @@
               ? tableId <= 0
                 ? `<div class="twp-notice twp-notice-info">Guarda primero la tabla con <strong>💾 Guardar Tabla</strong> para agregar y editar filas aquí.</div>`
                 : `
-                  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
-                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                       <button type="button" class="button button-primary" id="twp-admin-add-row">+ Agregar fila</button>
-                      <button type="button" class="button" id="twp-admin-save-all-rows">💾 Guardar todas las filas</button>
+                      <input type="search" id="twp-admin-rows-search" class="twp-rows-search-input" placeholder="Buscar datos en las filas para editar..." value="${esc(rowsSearch)}" />
                     </div>
                     <div style="display:flex;gap:6px;">
                       <button type="button" class="button twp-export-btn" data-fmt="csv">CSV</button>
@@ -685,26 +793,22 @@
                       <thead>
                         <tr>
                           ${table.columns.map((c) => `<th>${esc(c.display_header || c.orig_header)}</th>`).join('')}
-                          <th style="width:140px;">Acciones</th>
+                          <th style="width:150px;">Acciones</th>
                         </tr>
                       </thead>
                       <tbody>
                         ${
                           rowsList.length === 0
-                            ? `<tr><td colspan="${table.columns.length + 1}">Sin filas aún. Agrega una fila o importa un CSV/TXT.</td></tr>`
+                            ? `<tr><td colspan="${table.columns.length + 1}">${rowsSearch ? 'No se encontraron filas que coincidan con tu búsqueda.' : 'Sin filas aún. Haz clic en <strong>+ Agregar fila</strong> o importa un CSV/TXT.'}</td></tr>`
                             : rowsList
                                 .map(
                                   (r, rIdx) => `
                                 <tr>
                                   ${table.columns
-                                    .map((c) =>
-                                      c.column_type === 'formula'
-                                        ? `<td><strong>${esc(r[c.orig_header] ?? '')}</strong></td>`
-                                        : `<td><input type="text" data-row-idx="${rIdx}" data-row-key="${esc(c.orig_header)}" value="${esc(r[c.orig_header] ?? '')}" /></td>`
-                                    )
+                                    .map((c) => `<td>${esc(stripTags(r[c.orig_header] ?? ''))}</td>`)
                                     .join('')}
                                   <td>
-                                    <button type="button" class="button button-small button-primary twp-admin-save-row" data-idx="${rIdx}">Guardar</button>
+                                    <button type="button" class="button button-small button-primary twp-admin-edit-row" data-idx="${rIdx}">Editar</button>
                                     <button type="button" class="button button-small twp-admin-del-row" data-id="${Number(r._row_id || 0)}">Eliminar</button>
                                   </td>
                                 </tr>`
@@ -1024,54 +1128,33 @@
         });
       });
 
-      // Rows tab
-      root.querySelector('#twp-admin-add-row')?.addEventListener('click', async () => {
-        const empty = {};
-        table.columns.forEach((c) => {
-          if (c.column_type !== 'formula') empty[c.orig_header] = '';
+      // Rows tab (Popups para Agregar/Editar + Buscador en vivo)
+      root.querySelector('#twp-admin-add-row')?.addEventListener('click', () => openAdminRowModal(null));
+
+      const rowsSearchInput = root.querySelector('#twp-admin-rows-search');
+      if (rowsSearchInput) {
+        rowsSearchInput.addEventListener('input', (e) => {
+          rowsSearch = e.target.value;
+          clearTimeout(rowsSearchTimer);
+          rowsSearchTimer = setTimeout(async () => {
+            await loadRows();
+            render();
+            const restored = root.querySelector('#twp-admin-rows-search');
+            if (restored) {
+              restored.focus();
+              restored.setSelectionRange(restored.value.length, restored.value.length);
+            }
+          }, 250);
         });
-        await api(`/tables/${tableId}/rows`, { method: 'POST', body: JSON.stringify({ data: empty }) });
-        await loadRows();
-        render();
-      });
-      root.querySelectorAll('[data-row-key]').forEach((el) => {
-        el.addEventListener('input', (e) => (rowsList[Number(el.dataset.rowIdx)][el.dataset.rowKey] = e.target.value));
-      });
-      root.querySelector('#twp-admin-save-all-rows')?.addEventListener('click', async (e) => {
-        e.target.disabled = true;
-        try {
-          const cleanRows = rowsList.map((r) => {
-            const copy = { ...r };
-            delete copy._row_id;
-            delete copy._row_index;
-            return copy;
-          });
-          await api(`/tables/${tableId}/import`, {
-            method: 'POST',
-            body: JSON.stringify({ mode: 'replace', columns: [], rows: cleanRows }),
-          });
-          await loadRows();
-          render();
-          showNotice(root, `Todas las filas (${cleanRows.length}) guardadas correctamente.`, 'success');
-        } catch (err) {
-          showNotice(root, err.message, 'error');
-        } finally {
-          e.target.disabled = false;
-        }
+      }
+
+      root.querySelectorAll('.twp-admin-edit-row').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const row = rowsList[Number(btn.dataset.idx)];
+          if (row) openAdminRowModal(row);
+        });
       });
 
-      root.querySelectorAll('.twp-admin-save-row').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const r = { ...rowsList[Number(btn.dataset.idx)] };
-          const rId = r._row_id;
-          delete r._row_id;
-          delete r._row_index;
-          await api(`/tables/${tableId}/rows/${rId}`, { method: 'PUT', body: JSON.stringify({ data: r }) });
-          await loadRows();
-          render();
-          showNotice(root, 'Fila guardada.', 'success');
-        });
-      });
       root.querySelectorAll('.twp-admin-del-row').forEach((btn) => {
         btn.addEventListener('click', async () => {
           if (!window.confirm('¿Eliminar esta fila?')) return;

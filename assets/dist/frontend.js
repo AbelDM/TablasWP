@@ -393,7 +393,37 @@
       loadData();
     }
 
-    function openRowModal(row) {
+  function normalizeDateForInput(val) {
+    const str = String(val ?? '').trim();
+    if (!str) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+    const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (dmy) {
+      return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    }
+    return str;
+  }
+
+  function getInputTypeForCol(col) {
+    switch (col.column_type) {
+      case 'date':
+        return 'date';
+      case 'int':
+      case 'float':
+        return 'number';
+      case 'email':
+        return 'email';
+      case 'link':
+      case 'image':
+      case 'button':
+      case 'attachment':
+        return 'url';
+      default:
+        return 'text';
+    }
+  }
+
+  function openRowModal(row) {
       const cols = getVisibleColumns().filter((c) => c.editable !== false && c.column_type !== 'formula');
       const backdrop = document.createElement('div');
       backdrop.className = 'twp-modal-backdrop';
@@ -402,13 +432,17 @@
           <h3 style="margin-top:0;">${row && row._row_id ? 'Editar fila' : escHtml(tx.btn_add_row)}</h3>
           <form class="twp-modal-form">
             ${cols
-              .map(
-                (c) => `
+              .map((c) => {
+                const inputType = getInputTypeForCol(c);
+                const rawVal = row ? row[c.orig_header] ?? '' : '';
+                const val = inputType === 'date' ? normalizeDateForInput(rawVal) : rawVal;
+                const stepAttr = c.column_type === 'float' ? ' step="any"' : '';
+                return `
               <div class="twp-modal-field">
                 <label>${escHtml(c.display_header || c.orig_header)}</label>
-                <input class="twp-input" name="${escHtml(c.orig_header)}" value="${escHtml(row ? row[c.orig_header] ?? '' : '')}" />
-              </div>`
-              )
+                <input type="${inputType}"${stepAttr} class="twp-input" name="${escHtml(c.orig_header)}" value="${escHtml(val)}" />
+              </div>`;
+              })
               .join('')}
             <div class="twp-toolbar-actions" style="justify-content:flex-end;margin-top:0.9rem;">
               <button type="button" class="twp-btn twp-modal-cancel">Cancelar</button>
@@ -652,9 +686,13 @@
             const key = td.dataset.colKey;
             const row = state.rows[idx];
             if (!row || !row._row_id) return;
+            const colObj = visibleCols.find((c) => c.orig_header === key) || {};
             const input = document.createElement('input');
+            const inputType = getInputTypeForCol(colObj);
+            input.type = inputType;
+            if (colObj.column_type === 'float') input.step = 'any';
             input.className = 'twp-input';
-            input.value = String(row[key] ?? '');
+            input.value = inputType === 'date' ? normalizeDateForInput(row[key]) : String(row[key] ?? '');
             td.innerHTML = '';
             td.appendChild(input);
             input.focus();
