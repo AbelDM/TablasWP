@@ -2,9 +2,9 @@
 /**
  * Orquestador principal (Singleton) de TablasWP.
  *
- * Inicializa todos los servicios (Encryption, Updater, CRUD, Server-Side,
- * Shortcodes, Gráficos, TablasWP AI, Endpoint MCP y Addons modulares) en modo
- * abierto sin licencia y registra el panel de administración con ícono propio.
+ * Gestiona tablas dinámicas, importación/exportación CSV/TXT/JSON/Excel,
+ * procesamiento Server-Side, gráficos multi-motor, Addons modulares,
+ * configuración general y búsqueda manual/automática de actualizaciones.
  *
  * @package TablasWP\Core
  */
@@ -19,9 +19,6 @@ use TablasWP\Addons\FormBridges\FormBridgesAddon;
 use TablasWP\Addons\MasterDetail\MasterDetailAddon;
 use TablasWP\Addons\PowerfulFilters\PowerfulFiltersAddon;
 use TablasWP\Addons\ReportBuilder\ReportBuilderAddon;
-use TablasWP\AI\AiAssistantService;
-use TablasWP\AI\McpEndpoint;
-use TablasWP\Api\AiController;
 use TablasWP\Api\ChartsController;
 use TablasWP\Api\TablesController;
 use TablasWP\Charts\ChartDataTransformer;
@@ -60,9 +57,6 @@ final class Plugin
     private ChartRenderer $chart_renderer;
     private TablesController $tables_controller;
     private ChartsController $charts_controller;
-    private AiAssistantService $ai_service;
-    private McpEndpoint $mcp_endpoint;
-    private AiController $ai_controller;
     private AddonManager $addons;
     private bool $initialized = false;
 
@@ -103,25 +97,6 @@ final class Plugin
             $this->server_side,
             $this->license_manager
         );
-        $this->ai_service        = new AiAssistantService(
-            $this->encryption,
-            $this->license_manager,
-            $this->tables,
-            $this->rows,
-            $this->charts
-        );
-        $this->mcp_endpoint      = new McpEndpoint(
-            $this->encryption,
-            $this->license_manager,
-            $this->tables,
-            $this->server_side,
-            $this->charts
-        );
-        $this->ai_controller     = new AiController(
-            $this->ai_service,
-            $this->mcp_endpoint,
-            $this->license_manager
-        );
         $this->addons            = new AddonManager($this->license_manager);
         $this->addons->register(new MasterDetailAddon($this->tables, $this->rows));
         $this->addons->register(new PowerfulFiltersAddon($this->tables, $this->rows, $this->server_side));
@@ -160,26 +135,21 @@ final class Plugin
 
         add_action('rest_api_init', [$this->tables_controller, 'registerRoutes']);
         add_action('rest_api_init', [$this->charts_controller, 'registerRoutes']);
-        add_action('rest_api_init', [$this->ai_controller, 'registerRoutes']);
         add_action(CacheManager::CRON_HOOK, [$this, 'handleCronCacheRefresh']);
 
         if (is_admin()) {
             add_action('admin_menu', [$this, 'registerAdminMenu']);
             add_action('admin_enqueue_scripts', [$this, 'enqueueAdminAssets']);
-            add_action('admin_post_tablaswp_save_credentials', [$this, 'handleSaveCredentials']);
-            add_action('admin_post_tablaswp_save_ai_mcp', [$this, 'handleSaveAiMcpSettings']);
+            add_action('admin_notices', [$this, 'renderUpdateCheckNotice']);
+            add_action('admin_post_tablaswp_save_settings', [$this, 'handleSaveSettings']);
             add_action('admin_post_tablaswp_toggle_addon', [$this, 'handleToggleAddon']);
+            add_action('admin_post_tablaswp_check_updates', [$this, 'handleCheckUpdates']);
         }
     }
 
     public function encryption(): Encryption
     {
         return $this->encryption;
-    }
-
-    public function license(): LicenseManager
-    {
-        return $this->license_manager;
     }
 
     public function updater(): Updater
@@ -290,15 +260,6 @@ final class Plugin
 
         add_submenu_page(
             'tablaswp',
-            __('TablasWP AI', 'tablaswp'),
-            __('TablasWP AI', 'tablaswp'),
-            'manage_options',
-            'tablaswp-ai',
-            [$this, 'renderAiPage']
-        );
-
-        add_submenu_page(
-            'tablaswp',
             __('Addons Modulares', 'tablaswp'),
             __('Addons', 'tablaswp'),
             'manage_options',
@@ -335,17 +296,21 @@ final class Plugin
         }
 
         wp_enqueue_style('tablaswp-admin', TABLASWP_URL . 'assets/admin/admin.css', [], TABLASWP_VERSION);
+        wp_enqueue_style('tablaswp-skins-preview', TABLASWP_URL . 'assets/src/skins.css', [], TABLASWP_VERSION);
         wp_enqueue_script('tablaswp-admin', TABLASWP_URL . 'assets/admin/admin.js', [], TABLASWP_VERSION, true);
 
-        if (str_contains($hook_suffix, 'tablaswp-charts')) {
+        if (str_contains($hook_suffix, 'tablaswp-charts') || str_contains($hook_suffix, 'tablaswp-editor')) {
             wp_enqueue_script('tablaswp-chart-engine-chartjs', 'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js', [], TABLASWP_VERSION, true);
             wp_enqueue_script('tablaswp-frontend-preview', TABLASWP_URL . 'assets/dist/frontend.js', ['tablaswp-chart-engine-chartjs'], TABLASWP_VERSION, true);
         }
 
+        $settings = get_option('tablaswp_settings', []);
         wp_localize_script('tablaswp-admin', 'TablasWPAdmin', [
-            'restUrl'  => esc_url_raw(rest_url('tablaswp/v1')),
-            'nonce'    => wp_create_nonce('wp_rest'),
-            'adminUrl' => esc_url_raw(admin_url()),
+            'restUrl'         => esc_url_raw(rest_url('tablaswp/v1')),
+            'nonce'           => wp_create_nonce('wp_rest'),
+            'adminUrl'        => esc_url_raw(admin_url()),
+            'defaultSkin'     => is_array($settings) ? (string) ($settings['default_skin'] ?? 'material') : 'material',
+            'defaultPerPage'  => is_array($settings) ? (int) ($settings['rows_per_page'] ?? 25) : 25,
         ]);
     }
 
@@ -366,77 +331,109 @@ final class Plugin
     }
 
     /**
-     * Guarda credenciales externas cifrándolas con AES-256-CBC (nunca en texto plano).
+     * Genera la URL firmada con Nonce para el botón "Buscar actualizaciones".
      */
-    public function handleSaveCredentials(): void
+    public function getCheckUpdatesUrl(string $redirect = 'settings'): string
     {
-        if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('No tienes permisos para realizar esta acción.', 'tablaswp'), 403);
-        }
-
-        check_admin_referer('tablaswp_save_credentials_action', 'tablaswp_nonce');
-
-        $existing = get_option('tablaswp_credentials', []);
-        if (!is_array($existing)) {
-            $existing = [];
-        }
-
-        $sensitive_fields = [
-            'google_sheets_json',
-            'airtable_api_key',
-            'ai_api_key',
-            'mcp_secret_token',
-        ];
-
-        foreach ($sensitive_fields as $field) {
-            if (!isset($_POST[$field])) {
-                continue;
-            }
-
-            $raw = wp_unslash((string) $_POST[$field]);
-            $val = sanitize_textarea_field(trim($raw));
-
-            if ($val !== '') {
-                $existing[$field] = $this->encryption->encrypt($val);
-            }
-        }
-
-        update_option('tablaswp_credentials', $existing, false);
-
-        wp_safe_redirect(
-            add_query_arg(
-                ['page' => 'tablaswp-settings', 'updated' => 'credentials'],
-                admin_url('admin.php')
-            )
+        return wp_nonce_url(
+            admin_url('admin-post.php?action=tablaswp_check_updates&redirect=' . sanitize_key($redirect)),
+            'tablaswp_check_updates_action',
+            'tablaswp_nonce'
         );
+    }
+
+    /**
+     * Ejecuta la comprobación manual de actualizaciones desde GitHub.
+     */
+    public function handleCheckUpdates(): void
+    {
+        if (!current_user_can('update_plugins') && !current_user_can('manage_options')) {
+            wp_die(esc_html__('No tienes permisos para buscar actualizaciones.', 'tablaswp'), 403);
+        }
+
+        check_admin_referer('tablaswp_check_updates_action', 'tablaswp_nonce');
+
+        $result = $this->updater->forceCheck();
+        set_transient('tablaswp_update_check_notice_' . get_current_user_id(), $result, 60);
+
+        $redirect = isset($_REQUEST['redirect']) ? sanitize_key((string) $_REQUEST['redirect']) : 'settings';
+        $target   = match ($redirect) {
+            'plugins' => admin_url('plugins.php'),
+            'about'   => admin_url('admin.php?page=tablaswp-about'),
+            'tables'  => admin_url('admin.php?page=tablaswp'),
+            default   => admin_url('admin.php?page=tablaswp-settings'),
+        };
+
+        wp_safe_redirect($target);
         exit;
     }
 
     /**
-     * Guarda la configuración de proveedor IA (Gemini/OpenAI) y el interruptor del Endpoint MCP.
+     * Muestra el resultado de la búsqueda manual de actualizaciones.
      */
-    public function handleSaveAiMcpSettings(): void
+    public function renderUpdateCheckNotice(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+
+        $key    = 'tablaswp_update_check_notice_' . get_current_user_id();
+        $result = get_transient($key);
+        if (!is_array($result)) {
+            return;
+        }
+
+        delete_transient($key);
+
+        $class = !empty($result['has_update']) ? 'notice-info' : 'notice-success';
+        $extra = !empty($result['has_update'])
+            ? sprintf(
+                ' <a href="%s" class="button button-primary button-small" style="margin-left:8px;">%s</a>',
+                esc_url(admin_url('plugins.php')),
+                esc_html__('Ir a Plugins para actualizar', 'tablaswp')
+            )
+            : '';
+
+        printf(
+            '<div class="notice %s is-dismissible"><p><strong>TablasWP:</strong> %s%s</p></div>',
+            esc_attr($class),
+            esc_html((string) ($result['message'] ?? '')),
+            $extra // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above with esc_url/esc_html.
+        );
+    }
+
+    /**
+     * Guarda los ajustes generales de TablasWP.
+     */
+    public function handleSaveSettings(): void
     {
         if (!current_user_can('manage_options')) {
             wp_die(esc_html__('No tienes permisos para realizar esta acción.', 'tablaswp'), 403);
         }
 
-        check_admin_referer('tablaswp_save_ai_mcp_action', 'tablaswp_nonce');
+        check_admin_referer('tablaswp_save_settings_action', 'tablaswp_nonce');
 
         $settings = get_option('tablaswp_settings', []);
         if (!is_array($settings)) {
             $settings = [];
         }
 
-        $provider                = isset($_POST['ai_provider']) ? sanitize_key(wp_unslash((string) $_POST['ai_provider'])) : 'gemini';
-        $settings['ai_provider'] = in_array($provider, ['gemini', 'openai'], true) ? $provider : 'gemini';
-        $settings['mcp_enabled'] = !empty($_POST['mcp_enabled']);
+        $skin = isset($_POST['default_skin']) ? sanitize_key(wp_unslash((string) $_POST['default_skin'])) : 'material';
+        if (!in_array($skin, ShortcodeRenderer::AVAILABLE_SKINS, true)) {
+            $skin = 'material';
+        }
+
+        $settings['default_skin']   = $skin;
+        $settings['rows_per_page']  = min(200, max(5, (int) ($_POST['rows_per_page'] ?? 25)));
+        $settings['date_format']    = sanitize_text_field(wp_unslash((string) ($_POST['date_format'] ?? 'Y-m-d')));
+        $settings['number_format']  = sanitize_text_field(wp_unslash((string) ($_POST['number_format'] ?? '1,000.00')));
+        $settings['decimal_places'] = min(6, max(0, (int) ($_POST['decimal_places'] ?? 2)));
 
         update_option('tablaswp_settings', $settings, false);
 
         wp_safe_redirect(
             add_query_arg(
-                ['page' => 'tablaswp-settings', 'updated' => 'ai_mcp'],
+                ['page' => 'tablaswp-settings', 'updated' => 'general'],
                 admin_url('admin.php')
             )
         );
@@ -468,7 +465,7 @@ final class Plugin
     }
 
     /**
-     * Pantalla principal: Todas las Tablas (interfaz interactiva completa).
+     * Pantalla principal: Todas las Tablas.
      */
     public function renderDashboardPage(): void
     {
@@ -479,7 +476,7 @@ final class Plugin
     }
 
     /**
-     * Pantalla: Constructor / Editor de Tablas (Fuentes, Columnas, Hoja de Cálculo y Skins).
+     * Pantalla: Constructor / Editor de Tablas.
      */
     public function renderEditorPage(): void
     {
@@ -497,22 +494,11 @@ final class Plugin
         if (!current_user_can('manage_options')) {
             return;
         }
-        $this->renderAdminShell(__('TablasWP — Gráficos Dinámicos', 'tablaswp'), 'charts');
+        $this->renderAdminShell(__('TablasWP — Constructor de Gráficos', 'tablaswp'), 'charts');
     }
 
     /**
-     * Pantalla: Asistente TablasWP AI (Generar Tabla, SQL y Gráficos con borrador).
-     */
-    public function renderAiPage(): void
-    {
-        if (!current_user_can('manage_options')) {
-            return;
-        }
-        $this->renderAdminShell(__('TablasWP AI — Asistente Inteligente', 'tablaswp'), 'ai');
-    }
-
-    /**
-     * Contenedor común para las pantallas SPA del administrador.
+     * Contenedor moderno común para las pantallas SPA del administrador.
      */
     private function renderAdminShell(string $heading, string $screen): void
     {
@@ -523,13 +509,13 @@ final class Plugin
                     <img src="<?php echo esc_url(TABLASWP_URL . 'assets/images/icon.svg'); ?>" alt="TablasWP" />
                     <div>
                         <h1><?php echo esc_html($heading); ?></h1>
-                        <span style="color:#64748b;font-size:12px;">TablasWP v<?php echo esc_html(TABLASWP_VERSION); ?> · <?php echo esc_html(TABLASWP_AUTHOR); ?></span>
+                        <span class="twp-admin-subtitle">TablasWP v<?php echo esc_html(TABLASWP_VERSION); ?> · <?php echo esc_html(TABLASWP_AUTHOR); ?></span>
                     </div>
                 </div>
-                <div>
-                    <a href="<?php echo esc_url(admin_url('admin.php?page=tablaswp-editor')); ?>" class="button button-primary"><?php esc_html_e('+ Nueva Tabla', 'tablaswp'); ?></a>
-                    <a href="<?php echo esc_url(admin_url('admin.php?page=tablaswp-charts')); ?>" class="button"><?php esc_html_e('Gráficos', 'tablaswp'); ?></a>
-                    <a href="<?php echo esc_url(admin_url('admin.php?page=tablaswp-ai')); ?>" class="button"><?php esc_html_e('TablasWP AI', 'tablaswp'); ?></a>
+                <div class="twp-admin-header-actions">
+                    <a href="<?php echo esc_url(admin_url('admin.php?page=tablaswp-editor')); ?>" class="twp-btn-modern twp-btn-modern-primary"><?php esc_html_e('+ Nueva Tabla', 'tablaswp'); ?></a>
+                    <a href="<?php echo esc_url(admin_url('admin.php?page=tablaswp-charts')); ?>" class="twp-btn-modern"><?php esc_html_e('Gráficos', 'tablaswp'); ?></a>
+                    <a href="<?php echo esc_url($this->getCheckUpdatesUrl('tables')); ?>" class="twp-btn-modern"><?php esc_html_e('Buscar actualizaciones', 'tablaswp'); ?></a>
                 </div>
             </div>
             <div id="tablaswp-admin-app" data-screen="<?php echo esc_attr($screen); ?>"></div>
@@ -538,7 +524,7 @@ final class Plugin
     }
 
     /**
-     * Pantalla de Configuración, Bóveda de Credenciales Cifradas y Ajustes de IA/MCP.
+     * Pantalla de Configuración General y Actualizaciones.
      */
     public function renderSettingsPage(): void
     {
@@ -546,84 +532,106 @@ final class Plugin
             return;
         }
 
-        $updated = isset($_GET['updated']) ? sanitize_key((string) $_GET['updated']) : '';
-        if ($updated === 'credentials') {
+        if (isset($_GET['updated']) && sanitize_key((string) $_GET['updated']) === 'general') {
             echo '<div class="notice notice-success is-dismissible"><p>' .
-                esc_html__('Credenciales cifradas (AES-256-CBC) y guardadas correctamente.', 'tablaswp') .
-                '</p></div>';
-        } elseif ($updated === 'ai_mcp') {
-            echo '<div class="notice notice-success is-dismissible"><p>' .
-                esc_html__('Configuración de TablasWP AI y Endpoint MCP guardada.', 'tablaswp') .
+                esc_html__('Configuración general guardada correctamente.', 'tablaswp') .
                 '</p></div>';
         }
 
-        $settings    = get_option('tablaswp_settings', []);
-        $ai_provider = is_array($settings) ? (string) ($settings['ai_provider'] ?? 'gemini') : 'gemini';
-        $mcp_enabled = is_array($settings) && !empty($settings['mcp_enabled']);
+        $settings       = get_option('tablaswp_settings', []);
+        $default_skin   = is_array($settings) ? (string) ($settings['default_skin'] ?? 'material') : 'material';
+        $rows_per_page  = is_array($settings) ? (int) ($settings['rows_per_page'] ?? 25) : 25;
+        $date_format    = is_array($settings) ? (string) ($settings['date_format'] ?? 'Y-m-d') : 'Y-m-d';
+        $number_format  = is_array($settings) ? (string) ($settings['number_format'] ?? '1,000.00') : '1,000.00';
+        $decimal_places = is_array($settings) ? (int) ($settings['decimal_places'] ?? 2) : 2;
         ?>
-        <div class="wrap">
-            <h1><?php esc_html_e('TablasWP — Configuración', 'tablaswp'); ?></h1>
+        <div class="wrap twp-admin-wrap">
+            <div class="twp-admin-header">
+                <div class="twp-admin-brand">
+                    <img src="<?php echo esc_url(TABLASWP_URL . 'assets/images/icon.svg'); ?>" alt="TablasWP" />
+                    <div>
+                        <h1><?php esc_html_e('TablasWP — Configuración General', 'tablaswp'); ?></h1>
+                        <span class="twp-admin-subtitle"><?php esc_html_e('Apariencia predeterminada, formatos y actualizaciones', 'tablaswp'); ?></span>
+                    </div>
+                </div>
+                <div class="twp-admin-header-actions">
+                    <a href="<?php echo esc_url($this->getCheckUpdatesUrl('settings')); ?>" class="twp-btn-modern twp-btn-modern-primary"><?php esc_html_e('Buscar actualizaciones ahora', 'tablaswp'); ?></a>
+                </div>
+            </div>
 
-            <h2><?php esc_html_e('1. Bóveda de Credenciales Externas (AES-256-CBC)', 'tablaswp'); ?></h2>
-            <p class="description">
-                <?php esc_html_e('Por seguridad, las credenciales guardadas nunca se muestran nuevamente en texto plano. Deja un campo vacío para conservar su valor cifrado actual.', 'tablaswp'); ?>
-            </p>
-            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                <input type="hidden" name="action" value="tablaswp_save_credentials" />
-                <?php wp_nonce_field('tablaswp_save_credentials_action', 'tablaswp_nonce'); ?>
-                <table class="form-table" role="presentation">
-                    <tr>
-                        <th scope="row"><label for="twp_ai_api_key"><?php esc_html_e('API Key de IA (Gemini / OpenAI)', 'tablaswp'); ?></label></th>
-                        <td><input type="password" id="twp_ai_api_key" name="ai_api_key" value="" class="regular-text" autocomplete="off" /></td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><label for="twp_airtable_api_key"><?php esc_html_e('Airtable API Token', 'tablaswp'); ?></label></th>
-                        <td><input type="password" id="twp_airtable_api_key" name="airtable_api_key" value="" class="regular-text" autocomplete="off" /></td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><label for="twp_mcp_secret_token"><?php esc_html_e('Token Secreto Endpoint MCP', 'tablaswp'); ?></label></th>
-                        <td><input type="password" id="twp_mcp_secret_token" name="mcp_secret_token" value="" class="regular-text" autocomplete="off" /></td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><label for="twp_google_sheets_json"><?php esc_html_e('Google Sheets Service Account / OAuth JSON', 'tablaswp'); ?></label></th>
-                        <td><textarea id="twp_google_sheets_json" name="google_sheets_json" rows="4" class="large-text code" autocomplete="off"></textarea></td>
-                    </tr>
-                </table>
-                <?php submit_button(__('Guardar Credenciales Cifradas', 'tablaswp')); ?>
-            </form>
+            <div class="twp-admin-card">
+                <h2 style="margin-top:0;"><?php esc_html_e('Preferencias Predeterminadas de Tablas', 'tablaswp'); ?></h2>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <input type="hidden" name="action" value="tablaswp_save_settings" />
+                    <?php wp_nonce_field('tablaswp_save_settings_action', 'tablaswp_nonce'); ?>
+                    <table class="form-table" role="presentation">
+                        <tr>
+                            <th scope="row"><label for="twp_default_skin"><?php esc_html_e('Skin Predeterminado', 'tablaswp'); ?></label></th>
+                            <td>
+                                <select id="twp_default_skin" name="default_skin">
+                                    <?php foreach (ShortcodeRenderer::AVAILABLE_SKINS as $skin) : ?>
+                                        <option value="<?php echo esc_attr($skin); ?>" <?php selected($default_skin, $skin); ?>>
+                                            <?php echo esc_html(ucfirst($skin)); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th scope="row"><label for="twp_rows_per_page"><?php esc_html_e('Filas por página por defecto', 'tablaswp'); ?></label></th>
+                            <td>
+                                <select id="twp_rows_per_page" name="rows_per_page">
+                                    <?php foreach ([10, 25, 50, 100] as $size) : ?>
+                                        <option value="<?php echo esc_attr((string) $size); ?>" <?php selected($rows_per_page, $size); ?>>
+                                            <?php echo esc_html((string) $size); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th scope="row"><label for="twp_date_format"><?php esc_html_e('Formato de fecha', 'tablaswp'); ?></label></th>
+                            <td>
+                                <select id="twp_date_format" name="date_format">
+                                    <option value="Y-m-d" <?php selected($date_format, 'Y-m-d'); ?>>YYYY-MM-DD (2026-12-28)</option>
+                                    <option value="d/m/Y" <?php selected($date_format, 'd/m/Y'); ?>>DD/MM/YYYY (28/12/2026)</option>
+                                    <option value="m/d/Y" <?php selected($date_format, 'm/d/Y'); ?>>MM/DD/YYYY (12/28/2026)</option>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th scope="row"><label for="twp_number_format"><?php esc_html_e('Formato numérico', 'tablaswp'); ?></label></th>
+                            <td>
+                                <select id="twp_number_format" name="number_format">
+                                    <option value="1,000.00" <?php selected($number_format, '1,000.00'); ?>>1,000.00</option>
+                                    <option value="1.000,00" <?php selected($number_format, '1.000,00'); ?>>1.000,00</option>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th scope="row"><label for="twp_decimal_places"><?php esc_html_e('Decimales por defecto', 'tablaswp'); ?></label></th>
+                            <td><input type="number" id="twp_decimal_places" name="decimal_places" min="0" max="6" value="<?php echo esc_attr((string) $decimal_places); ?>" class="small-text" /></td>
+                        </tr>
+                    </table>
+                    <?php submit_button(__('Guardar Configuración', 'tablaswp')); ?>
+                </form>
+            </div>
 
-            <hr />
-
-            <h2><?php esc_html_e('2. TablasWP AI y Endpoint MCP (Model Context Protocol)', 'tablaswp'); ?></h2>
-            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                <input type="hidden" name="action" value="tablaswp_save_ai_mcp" />
-                <?php wp_nonce_field('tablaswp_save_ai_mcp_action', 'tablaswp_nonce'); ?>
-                <table class="form-table" role="presentation">
-                    <tr>
-                        <th scope="row"><label for="twp_ai_provider"><?php esc_html_e('Proveedor de IA', 'tablaswp'); ?></label></th>
-                        <td>
-                            <select id="twp_ai_provider" name="ai_provider">
-                                <option value="gemini" <?php selected($ai_provider, 'gemini'); ?>>Google Gemini</option>
-                                <option value="openai" <?php selected($ai_provider, 'openai'); ?>>OpenAI</option>
-                            </select>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><?php esc_html_e('Endpoint MCP Externo', 'tablaswp'); ?></th>
-                        <td>
-                            <label>
-                                <input type="checkbox" name="mcp_enabled" value="1" <?php checked($mcp_enabled); ?> />
-                                <?php esc_html_e('Habilitar endpoint JSON-RPC 2.0 MCP para asistentes de IA externos', 'tablaswp'); ?>
-                            </label>
-                            <p class="description">
-                                <?php echo esc_html__('Endpoint:', 'tablaswp'); ?>
-                                <code><?php echo esc_html(rest_url('tablaswp/v1/mcp')); ?></code>
-                            </p>
-                        </td>
-                    </tr>
-                </table>
-                <?php submit_button(__('Guardar Ajustes de IA y MCP', 'tablaswp')); ?>
-            </form>
+            <div class="twp-admin-card">
+                <h2 style="margin-top:0;"><?php esc_html_e('Actualizaciones Automáticas', 'tablaswp'); ?></h2>
+                <p>
+                    <?php
+                    printf(
+                        /* translators: %s: Current plugin version */
+                        esc_html__('Versión instalada: %s · Conectado a GitHub (AbelDM/wp-plugins-updates/tablaswp/info.json).', 'tablaswp'),
+                        '<strong>v' . esc_html(TABLASWP_VERSION) . '</strong>'
+                    );
+                    ?>
+                </p>
+                <a href="<?php echo esc_url($this->getCheckUpdatesUrl('settings')); ?>" class="button button-primary">
+                    <?php esc_html_e('Buscar actualizaciones ahora', 'tablaswp'); ?>
+                </a>
+            </div>
         </div>
         <?php
     }
@@ -644,50 +652,60 @@ final class Plugin
 
         $addons = $this->addons->listAll();
         ?>
-        <div class="wrap">
-            <h1><?php esc_html_e('TablasWP — Ecosistema de Addons', 'tablaswp'); ?></h1>
-            <table class="widefat striped" style="margin-top: 16px;">
-                <thead>
-                    <tr>
-                        <th><?php esc_html_e('Addon', 'tablaswp'); ?></th>
-                        <th><?php esc_html_e('Descripción', 'tablaswp'); ?></th>
-                        <th><?php esc_html_e('Estado', 'tablaswp'); ?></th>
-                        <th><?php esc_html_e('Acción', 'tablaswp'); ?></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($addons as $addon) : ?>
+        <div class="wrap twp-admin-wrap">
+            <div class="twp-admin-header">
+                <div class="twp-admin-brand">
+                    <img src="<?php echo esc_url(TABLASWP_URL . 'assets/images/icon.svg'); ?>" alt="TablasWP" />
+                    <div>
+                        <h1><?php esc_html_e('TablasWP — Ecosistema de Addons', 'tablaswp'); ?></h1>
+                        <span class="twp-admin-subtitle"><?php esc_html_e('Activa o desactiva módulos adicionales según tus necesidades', 'tablaswp'); ?></span>
+                    </div>
+                </div>
+            </div>
+            <div class="twp-admin-card">
+                <table class="widefat striped">
+                    <thead>
                         <tr>
-                            <td><strong><?php echo esc_html((string) $addon['name']); ?></strong></td>
-                            <td><?php echo esc_html((string) $addon['description']); ?></td>
-                            <td>
-                                <?php if (!empty($addon['enabled'])) : ?>
-                                    <span style="color:#059669;font-weight:600;"><?php esc_html_e('Activo', 'tablaswp'); ?></span>
-                                <?php else : ?>
-                                    <span style="color:#64748b;"><?php esc_html_e('Inactivo', 'tablaswp'); ?></span>
-                                <?php endif; ?>
-                            </td>
-                            <td>
-                                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                                    <input type="hidden" name="action" value="tablaswp_toggle_addon" />
-                                    <?php wp_nonce_field('tablaswp_toggle_addon_action', 'tablaswp_nonce'); ?>
-                                    <input type="hidden" name="addon_slug" value="<?php echo esc_attr((string) $addon['slug']); ?>" />
-                                    <input type="hidden" name="addon_enable" value="<?php echo !empty($addon['enabled']) ? '0' : '1'; ?>" />
-                                    <button type="submit" class="button <?php echo !empty($addon['enabled']) ? '' : 'button-primary'; ?>">
-                                        <?php echo !empty($addon['enabled']) ? esc_html__('Desactivar', 'tablaswp') : esc_html__('Activar', 'tablaswp'); ?>
-                                    </button>
-                                </form>
-                            </td>
+                            <th><?php esc_html_e('Addon', 'tablaswp'); ?></th>
+                            <th><?php esc_html_e('Descripción', 'tablaswp'); ?></th>
+                            <th><?php esc_html_e('Estado', 'tablaswp'); ?></th>
+                            <th><?php esc_html_e('Acción', 'tablaswp'); ?></th>
                         </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($addons as $addon) : ?>
+                            <tr>
+                                <td><strong><?php echo esc_html((string) $addon['name']); ?></strong></td>
+                                <td><?php echo esc_html((string) $addon['description']); ?></td>
+                                <td>
+                                    <?php if (!empty($addon['enabled'])) : ?>
+                                        <span style="color:#059669;font-weight:600;"><?php esc_html_e('Activo', 'tablaswp'); ?></span>
+                                    <?php else : ?>
+                                        <span style="color:#64748b;"><?php esc_html_e('Inactivo', 'tablaswp'); ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                        <input type="hidden" name="action" value="tablaswp_toggle_addon" />
+                                        <?php wp_nonce_field('tablaswp_toggle_addon_action', 'tablaswp_nonce'); ?>
+                                        <input type="hidden" name="addon_slug" value="<?php echo esc_attr((string) $addon['slug']); ?>" />
+                                        <input type="hidden" name="addon_enable" value="<?php echo !empty($addon['enabled']) ? '0' : '1'; ?>" />
+                                        <button type="submit" class="button <?php echo !empty($addon['enabled']) ? '' : 'button-primary'; ?>">
+                                            <?php echo !empty($addon['enabled']) ? esc_html__('Desactivar', 'tablaswp') : esc_html__('Activar', 'tablaswp'); ?>
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
         </div>
         <?php
     }
 
     /**
-     * Pantalla "Acerca de / Soporte" con ícono y datos oficiales de Abel Daza y WhatsApp.
+     * Pantalla "Acerca de / Soporte" con ícono, buscar actualizaciones y WhatsApp de Abel Daza.
      */
     public function renderAboutPage(): void
     {
@@ -695,15 +713,23 @@ final class Plugin
             return;
         }
         ?>
-        <div class="wrap">
-            <h1><?php esc_html_e('Acerca de TablasWP / Soporte Técnico', 'tablaswp'); ?></h1>
-            <div class="card" style="max-width: 680px; padding: 20px;">
-                <div style="display:flex;align-items:center;gap:14px;margin-bottom:10px;">
-                    <img src="<?php echo esc_url(TABLASWP_URL . 'assets/images/icon.svg'); ?>" alt="TablasWP" width="56" height="56" style="border-radius:12px;" />
-                    <h2 style="margin:0;">TablasWP v<?php echo esc_html(TABLASWP_VERSION); ?></h2>
+        <div class="wrap twp-admin-wrap">
+            <div class="twp-admin-header">
+                <div class="twp-admin-brand">
+                    <img src="<?php echo esc_url(TABLASWP_URL . 'assets/images/icon.svg'); ?>" alt="TablasWP" />
+                    <div>
+                        <h1><?php esc_html_e('Acerca de TablasWP / Soporte Técnico', 'tablaswp'); ?></h1>
+                        <span class="twp-admin-subtitle">TablasWP v<?php echo esc_html(TABLASWP_VERSION); ?></span>
+                    </div>
                 </div>
+                <div class="twp-admin-header-actions">
+                    <a href="<?php echo esc_url($this->getCheckUpdatesUrl('about')); ?>" class="twp-btn-modern twp-btn-modern-primary"><?php esc_html_e('Buscar actualizaciones', 'tablaswp'); ?></a>
+                </div>
+            </div>
+
+            <div class="twp-admin-card" style="max-width: 720px;">
                 <p>
-                    <?php esc_html_e('Plugin empresarial de tablas dinámicas, procesamiento Server-Side, gráficos interactivos, asistente de IA, endpoint MCP y Addons modulares para WordPress.', 'tablaswp'); ?>
+                    <?php esc_html_e('Plugin moderno de tablas dinámicas, importación/exportación CSV/TXT/JSON/Excel, procesamiento Server-Side, gráficos interactivos multi-motor y Addons modulares para WordPress.', 'tablaswp'); ?>
                 </p>
                 <table class="widefat striped" style="margin-top: 16px;">
                     <tbody>

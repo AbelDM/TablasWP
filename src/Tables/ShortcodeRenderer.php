@@ -120,7 +120,7 @@ final class ShortcodeRenderer
             'inlineEditing' => $can_edit_rows && !empty($table['inline_editing']),
             'responsive'    => (bool) $table['responsive'],
             'perPage'       => (int) ($table['settings']['rows_per_page'] ?? 25),
-            'tableTools'    => $table['settings']['table_tools'] ?? ['copy', 'print', 'csv', 'excel', 'pdf'],
+            'tableTools'    => $table['settings']['table_tools'] ?? ['copy', 'csv', 'txt', 'excel', 'json', 'print', 'pdf'],
             'columns'       => $table['columns'] ?? [],
             'restUrl'       => esc_url_raw(rest_url('tablaswp/v1')),
             'nonce'         => wp_create_nonce('wp_rest'),

@@ -72,6 +72,33 @@
     URL.revokeObjectURL(a.href);
   }
 
+  function exportTxt(columns, rows, filename) {
+    const header = columns.map((c) => c.display_header || c.orig_header).join('\t');
+    const body = rows
+      .map((r) => columns.map((c) => stripTags(r[c.orig_header] ?? '').replace(/[\r\n\t]+/g, ' ')).join('\t'))
+      .join('\n');
+    const blob = new Blob(['\uFEFF' + header + '\n' + body], { type: 'text/plain;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${filename || 'tablaswp'}.txt`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function exportJson(columns, rows, filename) {
+    const clean = rows.map((r) => {
+      const obj = {};
+      columns.forEach((c) => (obj[c.orig_header] = stripTags(r[c.orig_header] ?? '')));
+      return obj;
+    });
+    const blob = new Blob([JSON.stringify(clean, null, 2)], { type: 'application/json;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${filename || 'tablaswp'}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
   function exportExcel(columns, rows, filename) {
     const th = columns.map((c) => `<th>${escHtml(c.display_header || c.orig_header)}</th>`).join('');
     const tb = rows
@@ -265,7 +292,9 @@
               <input type="search" class="twp-input twp-global-search" placeholder="Buscar..." value="${escHtml(state.search)}" />
               ${tools.includes('copy') ? '<button type="button" class="twp-btn twp-tool-copy">Copiar</button>' : ''}
               ${tools.includes('csv') ? '<button type="button" class="twp-btn twp-tool-csv">CSV</button>' : ''}
+              ${tools.includes('txt') ? '<button type="button" class="twp-btn twp-tool-txt">TXT</button>' : ''}
               ${tools.includes('excel') ? '<button type="button" class="twp-btn twp-tool-excel">Excel</button>' : ''}
+              ${tools.includes('json') ? '<button type="button" class="twp-btn twp-tool-json">JSON</button>' : ''}
               ${tools.includes('print') || tools.includes('pdf') ? '<button type="button" class="twp-btn twp-tool-print">Imprimir / PDF</button>' : ''}
               ${config.editable ? '<button type="button" class="twp-btn twp-btn-primary twp-add-row">+ Nueva fila</button>' : ''}
             </div>
@@ -433,7 +462,9 @@
         }, 2000);
       });
       container.querySelector('.twp-tool-csv')?.addEventListener('click', () => exportCsv(visibleCols, state.rows, config.title));
+      container.querySelector('.twp-tool-txt')?.addEventListener('click', () => exportTxt(visibleCols, state.rows, config.title));
       container.querySelector('.twp-tool-excel')?.addEventListener('click', () => exportExcel(visibleCols, state.rows, config.title));
+      container.querySelector('.twp-tool-json')?.addEventListener('click', () => exportJson(visibleCols, state.rows, config.title));
       container.querySelector('.twp-tool-print')?.addEventListener('click', () => window.print());
       container.querySelector('.twp-add-row')?.addEventListener('click', () => openRowModal(null));
 

@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       TablasWP
  * Plugin URI:        https://github.com/AbelDM/TablasWP
- * Description:       Motor empresarial de tablas dinámicas, procesamiento Server-Side, gráficos interactivos, asistente de IA, endpoint MCP y ecosistema modular de Addons para WordPress.
- * Version:           1.1.0
+ * Description:       Plugin moderno de tablas dinámicas, gráficos interactivos, importación/exportación CSV/TXT/JSON/Excel, procesamiento Server-Side y Addons modulares para WordPress.
+ * Version:           1.2.0
  * Requires at least: 6.4
  * Requires PHP:      8.2
  * Author:            Abel Daza
@@ -24,7 +24,7 @@ if (!defined('ABSPATH')) {
 /**
  * Constantes globales del plugin.
  */
-define('TABLASWP_VERSION', '1.1.0');
+define('TABLASWP_VERSION', '1.2.0');
 define('TABLASWP_DB_VERSION', '1.0.0');
 define('TABLASWP_MIN_PHP', '8.2.0');
 define('TABLASWP_MIN_WP', '6.4');
@@ -110,11 +110,27 @@ register_deactivation_hook(
 add_filter(
     'plugin_action_links_' . TABLASWP_BASENAME,
     static function (array $links): array {
+        $check_url = wp_nonce_url(
+            admin_url('admin-post.php?action=tablaswp_check_updates&redirect=plugins'),
+            'tablaswp_check_updates_action',
+            'tablaswp_nonce'
+        );
+
         $custom_links = [
+            sprintf(
+                '<a href="%s">%s</a>',
+                esc_url(admin_url('admin.php?page=tablaswp')),
+                esc_html__('Tablas', 'tablaswp')
+            ),
             sprintf(
                 '<a href="%s">%s</a>',
                 esc_url(admin_url('admin.php?page=tablaswp-settings')),
                 esc_html__('Configuración', 'tablaswp')
+            ),
+            sprintf(
+                '<a href="%s">%s</a>',
+                esc_url($check_url),
+                esc_html__('Buscar actualizaciones', 'tablaswp')
             ),
             sprintf(
                 '<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>',

@@ -254,4 +254,50 @@ final class Updater
 
         return $data;
     }
+
+    /**
+     * Fuerza una comprobación inmediata de actualizaciones limpiando cachés y transients.
+     *
+     * @return array{has_update: bool, current_version: string, latest_version: string, message: string}
+     */
+    public function forceCheck(): array
+    {
+        delete_transient(self::TRANSIENT_KEY);
+        delete_site_transient('update_plugins');
+
+        $remote = $this->fetchRemoteInfo(true);
+        if (function_exists('wp_update_plugins')) {
+            wp_update_plugins();
+        }
+
+        if ($remote === null || empty($remote->version)) {
+            return [
+                'has_update'      => false,
+                'current_version' => TABLASWP_VERSION,
+                'latest_version'  => TABLASWP_VERSION,
+                'message'         => __('No se pudo consultar el servidor de actualizaciones en GitHub. Intenta nuevamente en unos momentos.', 'tablaswp'),
+            ];
+        }
+
+        $latest     = sanitize_text_field((string) $remote->version);
+        $has_update = version_compare(TABLASWP_VERSION, $latest, '<');
+
+        return [
+            'has_update'      => $has_update,
+            'current_version' => TABLASWP_VERSION,
+            'latest_version'  => $latest,
+            'message'         => $has_update
+                ? sprintf(
+                    /* translators: 1: Latest version, 2: Current version */
+                    __('¡Nueva versión disponible: TablasWP v%1$s! (Actual: v%2$s). Puedes actualizar ahora desde la página de Plugins.', 'tablaswp'),
+                    $latest,
+                    TABLASWP_VERSION
+                )
+                : sprintf(
+                    /* translators: %s: Current version */
+                    __('TablasWP está actualizado. Tienes la última versión disponible (v%s).', 'tablaswp'),
+                    TABLASWP_VERSION
+                ),
+        ];
+    }
 }

@@ -1,9 +1,9 @@
 /**
- * TablasWP Admin SPA (Zero-Build ES6+):
- * - Gestión completa de Tablas (listar, crear, editar, importar, probar conexión, sincronizar, copiar shortcode)
- * - Editor de Columnas, Fórmulas (SUM/AVG/MIN/MAX), Hoja de Cálculo de Filas y 7 Skins
- * - Constructor de Gráficos (Chart.js, Google Charts, Highcharts, ApexCharts) con vista previa en vivo
- * - Asistente TablasWP AI (Generar Tabla, SQL, Gráfico con borrador previo antes de guardar)
+ * TablasWP Admin SPA — Estilo Moderno wpDataTables (Zero-Build ES6+)
+ * - Listado de tablas con exportación rápida (CSV, TXT, JSON, Excel) y copiado de shortcodes
+ * - Constructor visual de tablas con tarjetas de fuentes, importación Drag & Drop (.csv, .txt, .tsv, .json),
+ *   editor de columnas/fórmulas, hoja de cálculo visual, selector visual de 7 Skins y Vista Previa en Vivo
+ * - Constructor visual de Gráficos (Chart.js, Google Charts, Highcharts, ApexCharts) con auto-detección de columnas
  */
 (function () {
   'use strict';
@@ -13,23 +13,28 @@
   const NONCE = cfg.nonce || '';
   const ADMIN_URL = cfg.adminUrl || '';
 
-  const TABLE_TYPES = [
-    { value: 'simple', label: 'Tabla Simple (Hoja de cálculo manual)' },
-    { value: 'csv', label: 'Archivo o URL CSV' },
-    { value: 'excel', label: 'Archivo o URL Excel (.xlsx / .xls)' },
-    { value: 'json', label: 'Feed o archivo JSON' },
-    { value: 'xml', label: 'Feed o archivo XML' },
-    { value: 'serialized', label: 'Serialized PHP Array' },
-    { value: 'google_sheets', label: 'Google Sheets (Pública o Privada)' },
-    { value: 'sql', label: 'Consulta SQL / MySQL (WordPress)' },
-    { value: 'external_db', label: 'Base de Datos Externa (MySQL / PostgreSQL / SQL Server)' },
-    { value: 'wp_query', label: 'WordPress Query / Custom Post Types' },
-    { value: 'woocommerce', label: 'Catálogo WooCommerce (con Añadir al carrito)' },
-    { value: 'airtable', label: 'Airtable (Addon)' },
-    { value: 'form_bridge', label: 'Formularios: Gravity / Formidable / Forminator (Addon)' },
+  const SOURCE_CARDS = [
+    { value: 'simple', icon: '📊', title: 'Tabla Simple', desc: 'Hoja de cálculo editable e importación CSV/TXT/JSON' },
+    { value: 'csv', icon: '📄', title: 'CSV / TXT Remoto', desc: 'Conecta un archivo CSV o TXT por URL o servidor' },
+    { value: 'excel', icon: '📗', title: 'Excel (.xlsx / .xls)', desc: 'Lee hojas de cálculo Excel directamente' },
+    { value: 'google_sheets', icon: '🟢', title: 'Google Sheets', desc: 'Sincroniza hojas públicas de Google Sheets' },
+    { value: 'json', icon: '🧩', title: 'JSON Feed', desc: 'Consume APIs o archivos JSON estructurados' },
+    { value: 'xml', icon: '🏷️', title: 'XML Feed', desc: 'Importa nodos desde documentos XML' },
+    { value: 'sql', icon: '🗄️', title: 'Consulta SQL', desc: 'Consultas SELECT sobre la base de datos WordPress' },
+    { value: 'wp_query', icon: '📝', title: 'WordPress / CPT', desc: 'Entradas, páginas y Custom Post Types' },
+    { value: 'woocommerce', icon: '🛒', title: 'WooCommerce', desc: 'Catálogo de productos con Añadir al carrito' },
   ];
 
-  const SKINS = ['material', 'light', 'dark', 'minimal', 'prism', 'aurora', 'editorial'];
+  const SKIN_META = [
+    { id: 'material', label: 'Material', bg: 'linear-gradient(135deg,#1976d2,#42a5f5)' },
+    { id: 'light', label: 'Light', bg: 'linear-gradient(135deg,#f8fafc,#e2e8f0)' },
+    { id: 'dark', label: 'Dark', bg: 'linear-gradient(135deg,#0f172a,#334155)' },
+    { id: 'minimal', label: 'Minimal', bg: 'linear-gradient(135deg,#ffffff,#cbd5e1)' },
+    { id: 'prism', label: 'Prism', bg: 'linear-gradient(135deg,#4f46e5,#9333ea)' },
+    { id: 'aurora', label: 'Aurora', bg: 'linear-gradient(135deg,#0f766e,#0284c7)' },
+    { id: 'editorial', label: 'Editorial', bg: 'linear-gradient(135deg,#f5f0e6,#b45309)' },
+  ];
+
   const COL_TYPES = ['string', 'int', 'float', 'date', 'link', 'email', 'image', 'button', 'select', 'attachment', 'formula'];
 
   function esc(s) {
@@ -39,6 +44,10 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function stripTags(s) {
+    return String(s ?? '').replace(/<[^>]+>/g, '');
   }
 
   async function api(path, options = {}) {
@@ -72,6 +81,187 @@
   }
 
   /* =========================================================================
+   * UTILIDADES DE IMPORTACIÓN (CSV / TXT / TSV / JSON) Y EXPORTACIÓN
+   * =======================================================================*/
+  function detectDelimiter(text) {
+    const firstLine = text.split(/\r?\n/)[0] || '';
+    const candidates = [',', ';', '\t', '|'];
+    let best = ',';
+    let maxCount = 0;
+    candidates.forEach((d) => {
+      const count = firstLine.split(d).length - 1;
+      if (count > maxCount) {
+        maxCount = count;
+        best = d;
+      }
+    });
+    return best;
+  }
+
+  function parseDelimitedText(text, delimiter, hasHeaders = true) {
+    const clean = text.replace(/^\uFEFF/, '').trim();
+    if (!clean) return { columns: [], rows: [] };
+
+    const sep = delimiter === 'auto' ? detectDelimiter(clean) : delimiter === '\\t' ? '\t' : delimiter;
+    const matrix = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      const next = clean[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          field += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          field += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === sep) {
+        row.push(field.trim());
+        field = '';
+      } else if (ch === '\r' && next === '\n') {
+        row.push(field.trim());
+        matrix.push(row);
+        row = [];
+        field = '';
+        i++;
+      } else if (ch === '\n' || ch === '\r') {
+        row.push(field.trim());
+        matrix.push(row);
+        row = [];
+        field = '';
+      } else {
+        field += ch;
+      }
+    }
+    if (field.length > 0 || row.length > 0) {
+      row.push(field.trim());
+      matrix.push(row);
+    }
+
+    if (matrix.length === 0) return { columns: [], rows: [] };
+
+    let rawHeaders;
+    let dataLines;
+    if (hasHeaders) {
+      rawHeaders = matrix[0];
+      dataLines = matrix.slice(1);
+    } else {
+      rawHeaders = matrix[0].map((_, idx) => `col_${idx + 1}`);
+      dataLines = matrix;
+    }
+
+    const keys = rawHeaders.map((h, idx) => {
+      const slug = String(h || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9_]+/g, '_')
+        .replace(/^_|_$/g, '');
+      return slug || `col_${idx + 1}`;
+    });
+
+    const rows = dataLines
+      .filter((line) => line.some((v) => v !== ''))
+      .map((line) => {
+        const obj = {};
+        keys.forEach((k, idx) => {
+          obj[k] = line[idx] ?? '';
+        });
+        return obj;
+      });
+
+    const columns = keys.map((k, idx) => {
+      const sample = rows.slice(0, 10).map((r) => r[k]).filter((v) => v !== '');
+      const allNumeric = sample.length > 0 && sample.every((v) => !Number.isNaN(Number(String(v).replace(',', '.'))));
+      return {
+        orig_header: k,
+        display_header: rawHeaders[idx] || k,
+        column_type: allNumeric ? 'float' : 'string',
+        visible: true,
+        sortable: true,
+        filterable: true,
+        editable: true,
+        formula: '',
+        calc_total: '',
+      };
+    });
+
+    return { columns, rows };
+  }
+
+  function parseImportedFile(filename, content, delimiter, hasHeaders) {
+    if (filename.toLowerCase().endsWith('.json')) {
+      const parsed = JSON.parse(content);
+      const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed.data) ? parsed.data : [];
+      if (arr.length === 0) return { columns: [], rows: [] };
+      const keys = Object.keys(arr[0]).filter((k) => !k.startsWith('_'));
+      const columns = keys.map((k) => ({
+        orig_header: k,
+        display_header: k,
+        column_type: typeof arr[0][k] === 'number' ? 'float' : 'string',
+        visible: true,
+        sortable: true,
+        filterable: true,
+        editable: true,
+        formula: '',
+        calc_total: '',
+      }));
+      return { columns, rows: arr };
+    }
+    return parseDelimitedText(content, delimiter, hasHeaders);
+  }
+
+  function triggerDownload(blob, filename) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function exportDataset(format, columns, rows, baseName) {
+    const safeName = (baseName || 'tablaswp').replace(/[^a-zA-Z0-9_\-]+/g, '_');
+    const cols = columns.filter((c) => c.visible !== false);
+
+    if (format === 'json') {
+      const cleanRows = rows.map((r) => {
+        const obj = {};
+        cols.forEach((c) => (obj[c.orig_header] = stripTags(r[c.orig_header] ?? '')));
+        return obj;
+      });
+      triggerDownload(new Blob([JSON.stringify(cleanRows, null, 2)], { type: 'application/json;charset=utf-8;' }), `${safeName}.json`);
+      return;
+    }
+
+    if (format === 'txt') {
+      const header = cols.map((c) => c.display_header || c.orig_header).join('\t');
+      const body = rows.map((r) => cols.map((c) => stripTags(r[c.orig_header] ?? '').replace(/[\r\n\t]+/g, ' ')).join('\t')).join('\n');
+      triggerDownload(new Blob(['\uFEFF' + header + '\n' + body], { type: 'text/plain;charset=utf-8;' }), `${safeName}.txt`);
+      return;
+    }
+
+    if (format === 'excel') {
+      const th = cols.map((c) => `<th>${esc(c.display_header || c.orig_header)}</th>`).join('');
+      const tb = rows.map((r) => `<tr>${cols.map((c) => `<td>${esc(stripTags(r[c.orig_header] ?? ''))}</td>`).join('')}</tr>`).join('');
+      const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"/></head><body><table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table></body></html>`;
+      triggerDownload(new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' }), `${safeName}.xls`);
+      return;
+    }
+
+    // Default: CSV
+    const headers = cols.map((c) => `"${String(c.display_header || c.orig_header).replace(/"/g, '""')}"`).join(',');
+    const lines = rows.map((r) => cols.map((c) => `"${stripTags(r[c.orig_header] ?? '').replace(/"/g, '""')}"`).join(','));
+    triggerDownload(new Blob(['\uFEFF' + [headers, ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' }), `${safeName}.csv`);
+  }
+
+  /* =========================================================================
    * 1. PANTALLA: TODAS LAS TABLAS (page=tablaswp)
    * =======================================================================*/
   function initTablesList(root) {
@@ -86,13 +276,16 @@
         root.innerHTML = `
           <div class="twp-notice-slot"></div>
           <div class="twp-admin-card">
-            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:14px;">
-              <input type="search" id="twp-list-search" class="regular-text" placeholder="Buscar tablas por título o slug..." value="${esc(search)}" />
-              <a href="${esc(ADMIN_URL)}admin.php?page=tablaswp-editor" class="button button-primary">+ Crear nueva tabla</a>
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">
+              <input type="search" id="twp-list-search" class="regular-text" style="border-radius:8px;padding:6px 12px;" placeholder="Buscar tablas por título o slug..." value="${esc(search)}" />
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a href="${esc(ADMIN_URL)}admin.php?page=tablaswp-editor&tab=import" class="button">📥 Importar CSV / TXT / JSON</a>
+                <a href="${esc(ADMIN_URL)}admin.php?page=tablaswp-editor" class="button button-primary">+ Crear nueva tabla</a>
+              </div>
             </div>
             ${
               items.length === 0
-                ? `<div class="twp-notice twp-notice-info">Aún no has creado ninguna tabla. Haz clic en <strong>+ Crear nueva tabla</strong> para empezar (Tabla Simple, CSV, Excel, Google Sheets, SQL, WooCommerce, etc.).</div>`
+                ? `<div class="twp-notice twp-notice-info">Aún no has creado ninguna tabla. Haz clic en <strong>+ Crear nueva tabla</strong> o <strong>📥 Importar CSV / TXT / JSON</strong> para empezar.</div>`
                 : `<table class="widefat striped">
                     <thead>
                       <tr>
@@ -121,7 +314,7 @@
                           </td>
                           <td>
                             <a href="${esc(ADMIN_URL)}admin.php?page=tablaswp-editor&table_id=${t.id}" class="button button-small button-primary">Editar</a>
-                            <button type="button" class="button button-small twp-sync-tbl" data-id="${t.id}">Sincronizar</button>
+                            <button type="button" class="button button-small twp-exp-quick" data-id="${t.id}" data-title="${esc(t.title)}">Exportar CSV</button>
                             <button type="button" class="button button-small twp-del-tbl" data-id="${t.id}">Eliminar</button>
                           </td>
                         </tr>`
@@ -141,16 +334,13 @@
         root.querySelectorAll('.twp-copy-sc').forEach((btn) => {
           btn.addEventListener('click', () => copyShortcode(btn.dataset.sc, btn));
         });
-        root.querySelectorAll('.twp-sync-tbl').forEach((btn) => {
+        root.querySelectorAll('.twp-exp-quick').forEach((btn) => {
           btn.addEventListener('click', async () => {
-            btn.disabled = true;
             try {
-              const r = await api(`/tables/${btn.dataset.id}/sync`, { method: 'POST' });
-              showNotice(root, `Tabla #${btn.dataset.id} sincronizada (${r.columns} columnas, ${r.total} filas).`, 'success');
+              const q = await api(`/tables/${btn.dataset.id}/query`, { method: 'POST', body: JSON.stringify({ page: 1, per_page: 500 }) });
+              exportDataset('csv', q.columns || [], q.data || [], btn.dataset.title);
             } catch (err) {
               showNotice(root, err.message, 'error');
-            } finally {
-              btn.disabled = false;
             }
           });
         });
@@ -174,12 +364,16 @@
   }
 
   /* =========================================================================
-   * 2. PANTALLA: CREAR / EDITAR TABLA (page=tablaswp-editor)
+   * 2. PANTALLA: CONSTRUCTOR VISUAL DE TABLAS (page=tablaswp-editor)
    * =======================================================================*/
   function initTableEditor(root) {
     const params = new URLSearchParams(window.location.search);
     let tableId = Number(params.get('table_id') || 0);
-    let activeTab = 'source';
+    let activeTab = params.get('tab') || 'source';
+    let importPreview = null;
+    let importDelimiter = 'auto';
+    let importHasHeaders = true;
+    let importMode = 'replace';
 
     let table = {
       title: '',
@@ -189,11 +383,11 @@
       editable: true,
       inline_editing: true,
       user_only_rows: false,
-      skin: 'material',
+      skin: cfg.defaultSkin || 'material',
       responsive: true,
       cache_ttl: 0,
       auto_refresh: 0,
-      settings: { rows_per_page: 25, custom_css: '', table_tools: ['copy', 'csv', 'excel', 'print'] },
+      settings: { rows_per_page: cfg.defaultPerPage || 25, custom_css: '', table_tools: ['copy', 'csv', 'txt', 'excel', 'json', 'print'] },
       columns: [
         { orig_header: 'nombre', display_header: 'Nombre', column_type: 'string', visible: true, sortable: true, filterable: true, editable: true, formula: '', calc_total: '' },
         { orig_header: 'categoria', display_header: 'Categoría', column_type: 'string', visible: true, sortable: true, filterable: true, editable: true, formula: '', calc_total: '' },
@@ -224,7 +418,7 @@
       try {
         const res = await api(`/tables/${tableId}/query`, {
           method: 'POST',
-          body: JSON.stringify({ page: 1, per_page: 100 }),
+          body: JSON.stringify({ page: 1, per_page: 200 }),
         });
         rowsList = Array.isArray(res.data) ? res.data : [];
       } catch (_e) {
@@ -236,138 +430,53 @@
       const sc = table.source_config || {};
       switch (table.table_type) {
         case 'simple':
-          return `<div class="twp-notice twp-notice-info">Las <strong>Tablas Simples</strong> se editan como hoja de cálculo directamente en las pestañas <strong>Columnas</strong> y <strong>Datos (Filas)</strong>.</div>`;
+          return `<div class="twp-notice twp-notice-info">Edita columnas y filas manualmente en las pestañas <strong>Columnas</strong> y <strong>Datos</strong>, o carga un archivo local en <strong>📥 Importar / Exportar</strong>.</div>`;
         case 'csv':
           return `
             <div class="twp-form-grid">
-              <div class="twp-field">
-                <label>URL o ruta en wp-content/uploads del archivo CSV</label>
-                <input type="text" data-sc="source" value="${esc(sc.source || '')}" placeholder="https://ejemplo.com/datos.csv" />
-              </div>
+              <div class="twp-field"><label>URL o ruta en wp-content/uploads (.csv / .txt)</label><input type="text" data-sc="source" value="${esc(sc.source || '')}" placeholder="https://ejemplo.com/datos.csv" /></div>
               <div class="twp-field">
                 <label>Delimitador</label>
                 <select data-sc="delimiter">
                   <option value="," ${sc.delimiter === ',' || !sc.delimiter ? 'selected' : ''}>Coma (,)</option>
                   <option value=";" ${sc.delimiter === ';' ? 'selected' : ''}>Punto y coma (;)</option>
-                  <option value="|" ${sc.delimiter === '|' ? 'selected' : ''}>Barra vertical (|)</option>
+                  <option value="|" ${sc.delimiter === '|' ? 'selected' : ''}>Barra (|)</option>
                 </select>
               </div>
             </div>`;
         case 'excel':
           return `
             <div class="twp-form-grid">
-              <div class="twp-field">
-                <label>URL o ruta del archivo Excel (.xlsx / .xls)</label>
-                <input type="text" data-sc="source" value="${esc(sc.source || '')}" placeholder="https://ejemplo.com/archivo.xlsx" />
-              </div>
-              <div class="twp-field">
-                <label>Índice de Hoja (0 = primera hoja)</label>
-                <input type="number" min="0" data-sc="sheet_index" value="${esc(sc.sheet_index ?? 0)}" />
-              </div>
-            </div>`;
-        case 'json':
-          return `
-            <div class="twp-form-grid">
-              <div class="twp-field">
-                <label>URL o ruta del archivo JSON</label>
-                <input type="text" data-sc="source" value="${esc(sc.source || '')}" placeholder="https://api.ejemplo.com/datos.json" />
-              </div>
-              <div class="twp-field">
-                <label>Ruta nodo raíz (opcional, ej. data.items)</label>
-                <input type="text" data-sc="root_path" value="${esc(sc.root_path || '')}" />
-              </div>
-            </div>`;
-        case 'xml':
-          return `
-            <div class="twp-form-grid">
-              <div class="twp-field">
-                <label>URL o ruta del archivo XML</label>
-                <input type="text" data-sc="source" value="${esc(sc.source || '')}" />
-              </div>
-              <div class="twp-field">
-                <label>Nombre del nodo de fila (opcional, ej. item)</label>
-                <input type="text" data-sc="row_node" value="${esc(sc.row_node || '')}" />
-              </div>
-            </div>`;
-        case 'serialized':
-          return `
-            <div class="twp-field">
-              <label>URL o ruta del archivo Serialized PHP Array</label>
-              <input type="text" data-sc="source" value="${esc(sc.source || '')}" />
+              <div class="twp-field"><label>URL o ruta del archivo Excel (.xlsx / .xls)</label><input type="text" data-sc="source" value="${esc(sc.source || '')}" /></div>
+              <div class="twp-field"><label>Índice de Hoja (0 = primera)</label><input type="number" min="0" data-sc="sheet_index" value="${esc(sc.sheet_index ?? 0)}" /></div>
             </div>`;
         case 'google_sheets':
           return `
             <div class="twp-form-grid">
-              <div class="twp-field">
-                <label>URL o ID de Google Spreadsheet</label>
-                <input type="text" data-sc="spreadsheet_url" value="${esc(sc.spreadsheet_url || '')}" placeholder="https://docs.google.com/spreadsheets/d/..." />
-              </div>
-              <div class="twp-field">
-                <label>GID de pestaña (hojas públicas, ej. 0)</label>
-                <input type="text" data-sc="gid" value="${esc(sc.gid || '0')}" />
-              </div>
-              <div class="twp-field">
-                <label>Rango (hojas privadas, ej. Hoja1!A1:Z1000)</label>
-                <input type="text" data-sc="range" value="${esc(sc.range || 'A1:ZZ1000')}" />
-              </div>
-              <div class="twp-field">
-                <label><input type="checkbox" data-sc-bool="is_private" ${sc.is_private ? 'checked' : ''} /> Hoja privada (usa Service Account en Configuración)</label>
-              </div>
+              <div class="twp-field"><label>URL pública de Google Sheets</label><input type="text" data-sc="spreadsheet_url" value="${esc(sc.spreadsheet_url || '')}" placeholder="https://docs.google.com/spreadsheets/d/..." /></div>
+              <div class="twp-field"><label>GID de pestaña (por defecto 0)</label><input type="text" data-sc="gid" value="${esc(sc.gid || '0')}" /></div>
             </div>`;
-        case 'sql':
-          return `
-            <div class="twp-field">
-              <label>Consulta SQL (solo lectura SELECT sobre la BD de WordPress)</label>
-              <textarea rows="5" class="code" data-sc="query" placeholder="SELECT ID, post_title, post_date FROM wp_posts WHERE post_status = 'publish' LIMIT 50">${esc(sc.query || '')}</textarea>
-            </div>`;
-        case 'external_db':
+        case 'json':
           return `
             <div class="twp-form-grid">
-              <div class="twp-field">
-                <label>ID de perfil de conexión externa</label>
-                <input type="text" data-sc="profile_id" value="${esc(sc.profile_id || '')}" />
-              </div>
-              <div class="twp-field">
-                <label>Consulta SQL SELECT</label>
-                <textarea rows="4" class="code" data-sc="query">${esc(sc.query || '')}</textarea>
-              </div>
+              <div class="twp-field"><label>URL o ruta JSON</label><input type="text" data-sc="source" value="${esc(sc.source || '')}" /></div>
+              <div class="twp-field"><label>Nodo raíz (opcional, ej. data.items)</label><input type="text" data-sc="root_path" value="${esc(sc.root_path || '')}" /></div>
             </div>`;
+        case 'xml':
+          return `
+            <div class="twp-form-grid">
+              <div class="twp-field"><label>URL o ruta XML</label><input type="text" data-sc="source" value="${esc(sc.source || '')}" /></div>
+              <div class="twp-field"><label>Nodo de fila (opcional)</label><input type="text" data-sc="row_node" value="${esc(sc.row_node || '')}" /></div>
+            </div>`;
+        case 'sql':
+          return `<div class="twp-field"><label>Consulta SQL (solo SELECT)</label><textarea rows="4" class="code" data-sc="query" placeholder="SELECT ID, post_title, post_date FROM wp_posts WHERE post_status = 'publish' LIMIT 50">${esc(sc.query || '')}</textarea></div>`;
         case 'wp_query':
         case 'woocommerce':
           return `
             <div class="twp-form-grid">
-              <div class="twp-field">
-                <label>Post Type</label>
-                <input type="text" data-sc="post_type" value="${esc(table.table_type === 'woocommerce' ? 'product' : sc.post_type || 'post')}" ${table.table_type === 'woocommerce' ? 'readonly' : ''} />
-              </div>
-              <div class="twp-field">
-                <label>Cantidad máxima de registros</label>
-                <input type="number" min="1" max="500" data-sc="posts_per_page" value="${esc(sc.posts_per_page || 50)}" />
-              </div>
-              <div class="twp-field">
-                <label>Estado (publish, draft, any)</label>
-                <input type="text" data-sc="post_status" value="${esc(sc.post_status || 'publish')}" />
-              </div>
-            </div>`;
-        case 'airtable':
-          return `
-            <div class="twp-form-grid">
-              <div class="twp-field"><label>Base ID (app...)</label><input type="text" data-sc="base_id" value="${esc(sc.base_id || '')}" /></div>
-              <div class="twp-field"><label>Nombre de Tabla</label><input type="text" data-sc="table_name" value="${esc(sc.table_name || '')}" /></div>
-              <div class="twp-field"><label>Vista (opcional)</label><input type="text" data-sc="view" value="${esc(sc.view || '')}" /></div>
-            </div>`;
-        case 'form_bridge':
-          return `
-            <div class="twp-form-grid">
-              <div class="twp-field">
-                <label>Plugin de Formularios</label>
-                <select data-sc="provider">
-                  <option value="gravity" ${sc.provider === 'gravity' ? 'selected' : ''}>Gravity Forms</option>
-                  <option value="formidable" ${sc.provider === 'formidable' ? 'selected' : ''}>Formidable Forms</option>
-                  <option value="forminator" ${sc.provider === 'forminator' ? 'selected' : ''}>Forminator Forms</option>
-                </select>
-              </div>
-              <div class="twp-field"><label>ID del Formulario</label><input type="number" min="1" data-sc="form_id" value="${esc(sc.form_id || '')}" /></div>
+              <div class="twp-field"><label>Post Type</label><input type="text" data-sc="post_type" value="${esc(table.table_type === 'woocommerce' ? 'product' : sc.post_type || 'post')}" ${table.table_type === 'woocommerce' ? 'readonly' : ''} /></div>
+              <div class="twp-field"><label>Máximo de registros</label><input type="number" min="1" max="500" data-sc="posts_per_page" value="${esc(sc.posts_per_page || 50)}" /></div>
+              <div class="twp-field"><label>Estado</label><input type="text" data-sc="post_status" value="${esc(sc.post_status || 'publish')}" /></div>
             </div>`;
         default:
           return '';
@@ -380,49 +489,54 @@
       root.innerHTML = `
         <div class="twp-notice-slot"></div>
         <div class="twp-admin-card">
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
-            <div>
-              <strong>${tableId > 0 ? `Editando Tabla #${tableId}` : 'Nueva Tabla'}</strong>
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <strong style="font-size:15px;">${tableId > 0 ? `Tabla #${tableId}: ${esc(table.title)}` : 'Nueva Tabla'}</strong>
               ${
                 scText
-                  ? `<span class="twp-shortcode-box" style="margin-left:10px;"><code>${esc(scText)}</code> <button type="button" class="button button-small" id="twp-copy-editor-sc">Copiar Shortcode</button></span>`
+                  ? `<span class="twp-shortcode-box"><code>${esc(scText)}</code> <button type="button" class="button button-small" id="twp-copy-editor-sc">Copiar Shortcode</button></span>`
                   : ''
               }
             </div>
-            <div>
-              <a href="${esc(ADMIN_URL)}admin.php?page=tablaswp" class="button">← Volver al listado</a>
-              <button type="button" class="button button-primary" id="twp-save-table-btn">Guardar Tabla</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="${esc(ADMIN_URL)}admin.php?page=tablaswp" class="button">← Todas las Tablas</a>
+              <button type="button" class="button button-primary" id="twp-save-table-btn">💾 Guardar Tabla</button>
             </div>
           </div>
 
           <div class="twp-tabs">
             <button type="button" class="twp-tab-btn ${activeTab === 'source' ? 'is-active' : ''}" data-tab="source">1. Fuente de Datos</button>
-            <button type="button" class="twp-tab-btn ${activeTab === 'columns' ? 'is-active' : ''}" data-tab="columns">2. Columnas y Fórmulas (${table.columns.length})</button>
-            <button type="button" class="twp-tab-btn ${activeTab === 'rows' ? 'is-active' : ''}" data-tab="rows">3. Datos / Hoja de Cálculo (${rowsList.length})</button>
-            <button type="button" class="twp-tab-btn ${activeTab === 'design' ? 'is-active' : ''}" data-tab="design">4. Diseño, Skins y Permisos</button>
+            <button type="button" class="twp-tab-btn ${activeTab === 'import' ? 'is-active' : ''}" data-tab="import">📥 Importar / Exportar (CSV, TXT, JSON)</button>
+            <button type="button" class="twp-tab-btn ${activeTab === 'columns' ? 'is-active' : ''}" data-tab="columns">2. Columnas (${table.columns.length})</button>
+            <button type="button" class="twp-tab-btn ${activeTab === 'rows' ? 'is-active' : ''}" data-tab="rows">3. Datos (${rowsList.length})</button>
+            <button type="button" class="twp-tab-btn ${activeTab === 'design' ? 'is-active' : ''}" data-tab="design">4. Diseño y Skins</button>
+            ${tableId > 0 ? `<button type="button" class="twp-tab-btn ${activeTab === 'preview' ? 'is-active' : ''}" data-tab="preview">👁️ Vista Previa</button>` : ''}
           </div>
 
           ${
             activeTab === 'source'
               ? `
-            <div class="twp-form-grid" style="margin-bottom:16px;">
-              <div class="twp-field">
-                <label>Título de la Tabla</label>
-                <input type="text" id="twp-f-title" value="${esc(table.title)}" placeholder="Ej. Ventas Mensuales 2026" />
-              </div>
-              <div class="twp-field">
-                <label>Tipo de Fuente de Datos</label>
-                <select id="twp-f-type">
-                  ${TABLE_TYPES.map((t) => `<option value="${t.value}" ${table.table_type === t.value ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}
-                </select>
-              </div>
+            <div class="twp-field" style="margin-bottom:18px;max-width:520px;">
+              <label>Nombre / Título de la Tabla</label>
+              <input type="text" id="twp-f-title" value="${esc(table.title)}" placeholder="Ej. Reporte de Ventas 2026" />
+            </div>
+            <label style="display:block;font-weight:700;margin-bottom:8px;font-size:13px;">Elige el origen de datos</label>
+            <div class="twp-source-grid">
+              ${SOURCE_CARDS.map(
+                (c) => `
+                <button type="button" class="twp-source-card ${table.table_type === c.value ? 'is-selected' : ''}" data-pick-source="${c.value}">
+                  <span class="twp-source-icon">${c.icon}</span>
+                  <span class="twp-source-title">${esc(c.title)}</span>
+                  <span class="twp-source-desc">${esc(c.desc)}</span>
+                </button>`
+              ).join('')}
             </div>
             ${renderSourceFields()}
             ${
               table.table_type !== 'simple'
                 ? `<p style="margin-top:14px;">
                     <button type="button" class="button" id="twp-test-source-btn">Probar Conexión</button>
-                    ${tableId > 0 ? '<button type="button" class="button" id="twp-sync-source-btn">Detectar / Sincronizar Columnas</button>' : ''}
+                    ${tableId > 0 ? '<button type="button" class="button" id="twp-sync-source-btn">Sincronizar Columnas</button>' : ''}
                   </p>`
                 : ''
             }`
@@ -430,17 +544,80 @@
           }
 
           ${
+            activeTab === 'import'
+              ? `
+            <div class="twp-split-layout">
+              <div>
+                <h3 style="margin-top:0;">📥 Importar desde archivo local (.csv, .txt, .tsv, .json)</h3>
+                <div class="twp-form-grid" style="margin-bottom:14px;">
+                  <div class="twp-field">
+                    <label>Delimitador (CSV / TXT)</label>
+                    <select id="twp-imp-delim">
+                      <option value="auto" ${importDelimiter === 'auto' ? 'selected' : ''}>Auto-detectar</option>
+                      <option value="," ${importDelimiter === ',' ? 'selected' : ''}>Coma (,)</option>
+                      <option value=";" ${importDelimiter === ';' ? 'selected' : ''}>Punto y coma (;)</option>
+                      <option value="\\t" ${importDelimiter === '\\t' ? 'selected' : ''}>Tabulación (TXT / TSV)</option>
+                      <option value="|" ${importDelimiter === '|' ? 'selected' : ''}>Barra vertical (|)</option>
+                    </select>
+                  </div>
+                  <div class="twp-field">
+                    <label>Modo de importación</label>
+                    <select id="twp-imp-mode">
+                      <option value="replace" ${importMode === 'replace' ? 'selected' : ''}>Reemplazar filas existentes</option>
+                      <option value="append" ${importMode === 'append' ? 'selected' : ''}>Añadir filas al final</option>
+                    </select>
+                  </div>
+                </div>
+                <p><label><input type="checkbox" id="twp-imp-headers" ${importHasHeaders ? 'checked' : ''} /> La primera fila contiene los encabezados de columna</label></p>
+                <div class="twp-dropzone" id="twp-dropzone">
+                  <h4>Arrastra tu archivo aquí o haz clic para seleccionar</h4>
+                  <p>Formatos soportados: <strong>.CSV, .TXT, .TSV, .JSON</strong></p>
+                  <input type="file" id="twp-file-input" accept=".csv,.txt,.tsv,.json,text/csv,text/plain,application/json" style="display:none;" />
+                  <button type="button" class="button button-primary" id="twp-pick-file-btn">Seleccionar archivo</button>
+                </div>
+                ${
+                  importPreview
+                    ? `<div class="twp-notice twp-notice-info" style="margin-top:14px;">
+                        Archivo listo: <strong>${esc(importPreview.filename)}</strong> — ${importPreview.columns.length} columnas y ${importPreview.rows.length} filas detectadas.
+                        <div style="margin-top:10px;">
+                          <button type="button" class="button button-primary" id="twp-commit-import-btn">✅ Importar datos ahora</button>
+                          <button type="button" class="button" id="twp-clear-import-btn">Cancelar</button>
+                        </div>
+                      </div>`
+                    : ''
+                }
+              </div>
+
+              <div>
+                <h3 style="margin-top:0;">📤 Exportar datos de esta tabla</h3>
+                ${
+                  tableId <= 0
+                    ? `<div class="twp-notice twp-notice-info">Guarda o importa la tabla primero para habilitar la exportación de sus datos.</div>`
+                    : `<p class="description">Descarga instantáneamente los registros actuales de <strong>${esc(table.title)}</strong> (${rowsList.length} filas):</p>
+                      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;">
+                        <button type="button" class="button button-primary twp-export-btn" data-fmt="csv">⬇️ Exportar CSV (.csv)</button>
+                        <button type="button" class="button twp-export-btn" data-fmt="txt">⬇️ Exportar TXT (.txt)</button>
+                        <button type="button" class="button twp-export-btn" data-fmt="excel">⬇️ Exportar Excel (.xls)</button>
+                        <button type="button" class="button twp-export-btn" data-fmt="json">⬇️ Exportar JSON (.json)</button>
+                      </div>`
+                }
+              </div>
+            </div>`
+              : ''
+          }
+
+          ${
             activeTab === 'columns'
               ? `
-            <p><button type="button" class="button" id="twp-add-col-btn">+ Agregar columna</button></p>
+            <p><button type="button" class="button button-primary" id="twp-add-col-btn">+ Agregar columna</button></p>
             <div style="overflow-x:auto;">
               <table class="twp-spreadsheet-table">
                 <thead>
                   <tr>
-                    <th>Clave (orig_header)</th>
+                    <th>Clave</th>
                     <th>Título visible</th>
                     <th>Tipo</th>
-                    <th>Fórmula (opcional)</th>
+                    <th>Fórmula</th>
                     <th>Total</th>
                     <th>Visible</th>
                     <th>Editable</th>
@@ -454,11 +631,7 @@
                     <tr>
                       <td><input type="text" data-col-idx="${idx}" data-col-field="orig_header" value="${esc(c.orig_header)}" /></td>
                       <td><input type="text" data-col-idx="${idx}" data-col-field="display_header" value="${esc(c.display_header)}" /></td>
-                      <td>
-                        <select data-col-idx="${idx}" data-col-field="column_type">
-                          ${COL_TYPES.map((ct) => `<option value="${ct}" ${c.column_type === ct ? 'selected' : ''}>${ct}</option>`).join('')}
-                        </select>
-                      </td>
+                      <td><select data-col-idx="${idx}" data-col-field="column_type">${COL_TYPES.map((ct) => `<option value="${ct}" ${c.column_type === ct ? 'selected' : ''}>${ct}</option>`).join('')}</select></td>
                       <td><input type="text" data-col-idx="${idx}" data-col-field="formula" value="${esc(c.formula || '')}" placeholder="{precio}*{cant}" /></td>
                       <td>
                         <select data-col-idx="${idx}" data-col-field="calc_total">
@@ -481,11 +654,16 @@
           ${
             activeTab === 'rows'
               ? tableId <= 0
-                ? `<div class="twp-notice twp-notice-info">Guarda primero la tabla con el botón <strong>Guardar Tabla</strong> para agregar y editar filas aquí.</div>`
+                ? `<div class="twp-notice twp-notice-info">Guarda primero la tabla con <strong>💾 Guardar Tabla</strong> para agregar y editar filas aquí.</div>`
                 : `
-                  <p>
+                  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
                     <button type="button" class="button button-primary" id="twp-admin-add-row">+ Agregar fila</button>
-                  </p>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="button twp-export-btn" data-fmt="csv">CSV</button>
+                      <button type="button" class="button twp-export-btn" data-fmt="txt">TXT</button>
+                      <button type="button" class="button twp-export-btn" data-fmt="excel">Excel</button>
+                    </div>
+                  </div>
                   <div style="overflow-x:auto;">
                     <table class="twp-spreadsheet-table">
                       <thead>
@@ -497,19 +675,17 @@
                       <tbody>
                         ${
                           rowsList.length === 0
-                            ? `<tr><td colspan="${table.columns.length + 1}">Sin filas aún. Haz clic en <strong>+ Agregar fila</strong>.</td></tr>`
+                            ? `<tr><td colspan="${table.columns.length + 1}">Sin filas aún. Agrega una fila o importa un CSV/TXT.</td></tr>`
                             : rowsList
                                 .map(
                                   (r, rIdx) => `
                                 <tr>
                                   ${table.columns
-                                    .map((c) => {
-                                      const val = r[c.orig_header] ?? '';
-                                      if (c.column_type === 'formula') {
-                                        return `<td><strong>${esc(val)}</strong></td>`;
-                                      }
-                                      return `<td><input type="text" data-row-idx="${rIdx}" data-row-key="${esc(c.orig_header)}" value="${esc(val)}" /></td>`;
-                                    })
+                                    .map((c) =>
+                                      c.column_type === 'formula'
+                                        ? `<td><strong>${esc(r[c.orig_header] ?? '')}</strong></td>`
+                                        : `<td><input type="text" data-row-idx="${rIdx}" data-row-key="${esc(c.orig_header)}" value="${esc(r[c.orig_header] ?? '')}" /></td>`
+                                    )
                                     .join('')}
                                   <td>
                                     <button type="button" class="button button-small button-primary twp-admin-save-row" data-idx="${rIdx}">Guardar</button>
@@ -528,34 +704,38 @@
           ${
             activeTab === 'design'
               ? `
+            <label style="display:block;font-weight:700;font-size:13px;margin-bottom:8px;">Skin Visual (7 temas profesionales)</label>
+            <div class="twp-skin-grid" style="margin-bottom:20px;">
+              ${SKIN_META.map(
+                (sk) => `
+                <button type="button" class="twp-skin-card ${table.skin === sk.id ? 'is-selected' : ''}" data-pick-skin="${sk.id}">
+                  <div class="twp-skin-swatch" style="background:${sk.bg};"></div>
+                  <strong>${sk.label}</strong>
+                </button>`
+              ).join('')}
+            </div>
             <div class="twp-form-grid">
+              <div class="twp-field"><label>Filas por página</label><input type="number" min="5" max="200" id="twp-f-perpage" value="${esc(table.settings?.rows_per_page || 25)}" /></div>
+              <div class="twp-field"><label>Caché TTL (segundos)</label><input type="number" min="0" id="twp-f-cache" value="${esc(table.cache_ttl || 0)}" /></div>
               <div class="twp-field">
-                <label>Skin Visual (7 temas)</label>
-                <select id="twp-f-skin">
-                  ${SKINS.map((s) => `<option value="${s}" ${table.skin === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
-                </select>
-              </div>
-              <div class="twp-field">
-                <label>Filas por página</label>
-                <input type="number" min="5" max="200" id="twp-f-perpage" value="${esc(table.settings?.rows_per_page || 25)}" />
-              </div>
-              <div class="twp-field">
-                <label>Caché TTL (segundos, 0 = desactivado)</label>
-                <input type="number" min="0" id="twp-f-cache" value="${esc(table.cache_ttl || 0)}" />
-              </div>
-              <div class="twp-field">
-                <label>Opciones interactivas y RBAC</label>
-                <label><input type="checkbox" id="twp-f-serverside" ${table.server_side ? 'checked' : ''} /> Server-Side Processing (grandes volúmenes)</label>
-                <label><input type="checkbox" id="twp-f-editable" ${table.editable ? 'checked' : ''} /> Permitir edición en Frontend</label>
-                <label><input type="checkbox" id="twp-f-inline" ${table.inline_editing ? 'checked' : ''} /> Edición Inline (doble clic en celda)</label>
-                <label><input type="checkbox" id="twp-f-useronly" ${table.user_only_rows ? 'checked' : ''} /> Cada usuario solo ve/edita sus propias filas (RBAC)</label>
+                <label>Funcionalidades interactivas</label>
+                <label><input type="checkbox" id="twp-f-serverside" ${table.server_side ? 'checked' : ''} /> Server-Side Processing</label>
+                <label><input type="checkbox" id="twp-f-editable" ${table.editable ? 'checked' : ''} /> Edición en Frontend</label>
+                <label><input type="checkbox" id="twp-f-inline" ${table.inline_editing ? 'checked' : ''} /> Edición Inline (doble clic)</label>
+                <label><input type="checkbox" id="twp-f-useronly" ${table.user_only_rows ? 'checked' : ''} /> Cada usuario solo ve/edita sus filas</label>
                 <label><input type="checkbox" id="twp-f-responsive" ${table.responsive !== false ? 'checked' : ''} /> Diseño responsivo con filas expandibles</label>
               </div>
             </div>
             <div class="twp-field" style="margin-top:14px;">
-              <label>CSS Personalizado (opcional)</label>
+              <label>CSS Personalizado</label>
               <textarea rows="4" class="code" id="twp-f-css">${esc(table.settings?.custom_css || '')}</textarea>
             </div>`
+              : ''
+          }
+
+          ${
+            activeTab === 'preview' && tableId > 0
+              ? `<div id="twp-live-table-preview" class="tablaswp-mount twp-container twp-skin-${esc(table.skin)}"></div>`
               : ''
           }
         </div>`;
@@ -570,49 +750,143 @@
 
       root.querySelector('#twp-copy-editor-sc')?.addEventListener('click', (e) => copyShortcode(scText, e.target));
 
-      // Bind Source tab fields
+      // Live Preview mount
+      if (activeTab === 'preview' && tableId > 0) {
+        const prevEl = root.querySelector('#twp-live-table-preview');
+        if (prevEl && window.TablasWPFrontend?.bootstrapAll) {
+          prevEl.dataset.config = JSON.stringify({
+            tableId,
+            title: table.title,
+            skin: table.skin,
+            serverSide: Boolean(table.server_side),
+            editable: Boolean(table.editable),
+            inlineEditing: Boolean(table.inline_editing),
+            responsive: table.responsive !== false,
+            perPage: Number(table.settings?.rows_per_page || 25),
+            tableTools: ['copy', 'csv', 'txt', 'excel', 'json', 'print'],
+            columns: table.columns,
+            restUrl: REST,
+            nonce: NONCE,
+          });
+          window.TablasWPFrontend.bootstrapAll();
+        }
+      }
+
+      // Source cards & inputs
       root.querySelector('#twp-f-title')?.addEventListener('input', (e) => (table.title = e.target.value));
-      root.querySelector('#twp-f-type')?.addEventListener('change', (e) => {
-        table.table_type = e.target.value;
-        table.source_config = {};
-        render();
+      root.querySelectorAll('[data-pick-source]').forEach((card) => {
+        card.addEventListener('click', () => {
+          table.table_type = card.dataset.pickSource;
+          table.source_config = {};
+          render();
+        });
       });
       root.querySelectorAll('[data-sc]').forEach((el) => {
-        el.addEventListener('input', (e) => {
-          table.source_config[el.dataset.sc] = e.target.value;
-        });
-      });
-      root.querySelectorAll('[data-sc-bool]').forEach((el) => {
-        el.addEventListener('change', (e) => {
-          table.source_config[el.dataset.scBool] = e.target.checked;
-        });
+        el.addEventListener('input', (e) => (table.source_config[el.dataset.sc] = e.target.value));
       });
 
-      // Bind Columns tab
+      // Import/Export handlers
+      root.querySelector('#twp-imp-delim')?.addEventListener('change', (e) => (importDelimiter = e.target.value));
+      root.querySelector('#twp-imp-mode')?.addEventListener('change', (e) => (importMode = e.target.value));
+      root.querySelector('#twp-imp-headers')?.addEventListener('change', (e) => (importHasHeaders = e.target.checked));
+
+      const fileInput = root.querySelector('#twp-file-input');
+      const dropzone = root.querySelector('#twp-dropzone');
+      function handleFile(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = parseImportedFile(file.name, String(reader.result || ''), importDelimiter, importHasHeaders);
+            if (parsed.columns.length === 0) {
+              showNotice(root, 'El archivo no contiene columnas válidas.', 'error');
+              return;
+            }
+            importPreview = { filename: file.name, ...parsed };
+            if (!table.title) {
+              table.title = file.name.replace(/\.[^.]+$/, '');
+            }
+            render();
+          } catch (err) {
+            showNotice(root, 'Error al leer el archivo: ' + err.message, 'error');
+          }
+        };
+        reader.readAsText(file, 'UTF-8');
+      }
+
+      root.querySelector('#twp-pick-file-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fileInput?.click();
+      });
+      dropzone?.addEventListener('click', () => fileInput?.click());
+      dropzone?.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropzone.classList.add('is-dragover');
+      });
+      dropzone?.addEventListener('dragleave', () => dropzone.classList.remove('is-dragover'));
+      dropzone?.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('is-dragover');
+        handleFile(e.dataTransfer?.files?.[0]);
+      });
+      fileInput?.addEventListener('change', (e) => handleFile(e.target.files?.[0]));
+
+      root.querySelector('#twp-clear-import-btn')?.addEventListener('click', () => {
+        importPreview = null;
+        render();
+      });
+
+      root.querySelector('#twp-commit-import-btn')?.addEventListener('click', async () => {
+        if (!importPreview) return;
+        try {
+          if (tableId <= 0) {
+            const created = await api('/tables', {
+              method: 'POST',
+              body: JSON.stringify({
+                ...table,
+                title: table.title || importPreview.filename.replace(/\.[^.]+$/, ''),
+                table_type: 'simple',
+                columns: importPreview.columns,
+              }),
+            });
+            tableId = Number(created.id);
+            table = created;
+            window.history.replaceState({}, '', `${ADMIN_URL}admin.php?page=tablaswp-editor&table_id=${tableId}`);
+          }
+          const res = await api(`/tables/${tableId}/import`, {
+            method: 'POST',
+            body: JSON.stringify({
+              mode: importMode,
+              columns: importMode === 'replace' ? importPreview.columns : [],
+              rows: importPreview.rows,
+            }),
+          });
+          table = res.table || table;
+          importPreview = null;
+          await loadRows();
+          activeTab = 'rows';
+          render();
+          showNotice(root, `¡Importación exitosa! ${res.imported} filas importadas en Tabla #${tableId}.`, 'success');
+        } catch (err) {
+          showNotice(root, err.message, 'error');
+        }
+      });
+
+      root.querySelectorAll('.twp-export-btn').forEach((btn) => {
+        btn.addEventListener('click', () => exportDataset(btn.dataset.fmt, table.columns, rowsList, table.title));
+      });
+
+      // Columns tab
       root.querySelector('#twp-add-col-btn')?.addEventListener('click', () => {
         const n = table.columns.length + 1;
-        table.columns.push({
-          orig_header: `col_${n}`,
-          display_header: `Columna ${n}`,
-          column_type: 'string',
-          visible: true,
-          sortable: true,
-          filterable: true,
-          editable: true,
-          formula: '',
-          calc_total: '',
-        });
+        table.columns.push({ orig_header: `col_${n}`, display_header: `Columna ${n}`, column_type: 'string', visible: true, sortable: true, filterable: true, editable: true, formula: '', calc_total: '' });
         render();
       });
       root.querySelectorAll('[data-col-field]').forEach((el) => {
-        el.addEventListener('input', (e) => {
-          table.columns[Number(el.dataset.colIdx)][el.dataset.colField] = e.target.value;
-        });
+        el.addEventListener('input', (e) => (table.columns[Number(el.dataset.colIdx)][el.dataset.colField] = e.target.value));
       });
       root.querySelectorAll('[data-col-bool]').forEach((el) => {
-        el.addEventListener('change', (e) => {
-          table.columns[Number(el.dataset.colIdx)][el.dataset.colBool] = e.target.checked;
-        });
+        el.addEventListener('change', (e) => (table.columns[Number(el.dataset.colIdx)][el.dataset.colBool] = e.target.checked));
       });
       root.querySelectorAll('.twp-del-col-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -621,25 +895,18 @@
         });
       });
 
-      // Bind Rows tab
+      // Rows tab
       root.querySelector('#twp-admin-add-row')?.addEventListener('click', async () => {
         const empty = {};
         table.columns.forEach((c) => {
           if (c.column_type !== 'formula') empty[c.orig_header] = '';
         });
-        try {
-          await api(`/tables/${tableId}/rows`, { method: 'POST', body: JSON.stringify({ data: empty }) });
-          await loadRows();
-          render();
-          showNotice(root, 'Fila agregada.', 'success');
-        } catch (err) {
-          showNotice(root, err.message, 'error');
-        }
+        await api(`/tables/${tableId}/rows`, { method: 'POST', body: JSON.stringify({ data: empty }) });
+        await loadRows();
+        render();
       });
       root.querySelectorAll('[data-row-key]').forEach((el) => {
-        el.addEventListener('input', (e) => {
-          rowsList[Number(el.dataset.rowIdx)][el.dataset.rowKey] = e.target.value;
-        });
+        el.addEventListener('input', (e) => (rowsList[Number(el.dataset.rowIdx)][el.dataset.rowKey] = e.target.value));
       });
       root.querySelectorAll('.twp-admin-save-row').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -647,34 +914,29 @@
           const rId = r._row_id;
           delete r._row_id;
           delete r._row_index;
-          try {
-            await api(`/tables/${tableId}/rows/${rId}`, { method: 'PUT', body: JSON.stringify({ data: r }) });
-            await loadRows();
-            render();
-            showNotice(root, 'Fila guardada correctamente.', 'success');
-          } catch (err) {
-            showNotice(root, err.message, 'error');
-          }
+          await api(`/tables/${tableId}/rows/${rId}`, { method: 'PUT', body: JSON.stringify({ data: r }) });
+          await loadRows();
+          render();
+          showNotice(root, 'Fila guardada.', 'success');
         });
       });
       root.querySelectorAll('.twp-admin-del-row').forEach((btn) => {
         btn.addEventListener('click', async () => {
           if (!window.confirm('¿Eliminar esta fila?')) return;
-          try {
-            await api(`/tables/${tableId}/rows/${btn.dataset.id}`, { method: 'DELETE' });
-            await loadRows();
-            render();
-          } catch (err) {
-            showNotice(root, err.message, 'error');
-          }
+          await api(`/tables/${tableId}/rows/${btn.dataset.id}`, { method: 'DELETE' });
+          await loadRows();
+          render();
         });
       });
 
-      // Bind Design tab
-      root.querySelector('#twp-f-skin')?.addEventListener('change', (e) => (table.skin = e.target.value));
-      root.querySelector('#twp-f-perpage')?.addEventListener('input', (e) => {
-        table.settings.rows_per_page = Number(e.target.value) || 25;
+      // Design tab
+      root.querySelectorAll('[data-pick-skin]').forEach((card) => {
+        card.addEventListener('click', () => {
+          table.skin = card.dataset.pickSkin;
+          render();
+        });
       });
+      root.querySelector('#twp-f-perpage')?.addEventListener('input', (e) => (table.settings.rows_per_page = Number(e.target.value) || 25));
       root.querySelector('#twp-f-cache')?.addEventListener('input', (e) => (table.cache_ttl = Number(e.target.value) || 0));
       root.querySelector('#twp-f-serverside')?.addEventListener('change', (e) => (table.server_side = e.target.checked));
       root.querySelector('#twp-f-editable')?.addEventListener('change', (e) => (table.editable = e.target.checked));
@@ -683,35 +945,27 @@
       root.querySelector('#twp-f-responsive')?.addEventListener('change', (e) => (table.responsive = e.target.checked));
       root.querySelector('#twp-f-css')?.addEventListener('input', (e) => (table.settings.custom_css = e.target.value));
 
-      // Test & Sync source
+      // Test, Sync, Save
       root.querySelector('#twp-test-source-btn')?.addEventListener('click', async () => {
         try {
-          const res = await api('/sources/test', {
-            method: 'POST',
-            body: JSON.stringify({ table_type: table.table_type, source_config: table.source_config }),
-          });
-          showNotice(root, res.message || 'Conexión exitosa.', res.ok ? 'success' : 'error');
+          const res = await api('/sources/test', { method: 'POST', body: JSON.stringify({ table_type: table.table_type, source_config: table.source_config }) });
+          showNotice(root, res.message || 'Conexión válida.', res.ok ? 'success' : 'error');
         } catch (err) {
           showNotice(root, err.message, 'error');
         }
       });
-
       root.querySelector('#twp-sync-source-btn')?.addEventListener('click', async () => {
         try {
           const res = await api(`/tables/${tableId}/sync`, { method: 'POST' });
           await loadExisting();
-          showNotice(root, `Columnas sincronizadas (${res.columns} columnas, ${res.total} filas).`, 'success');
+          showNotice(root, `Sincronizado (${res.columns} columnas, ${res.total} filas).`, 'success');
         } catch (err) {
           showNotice(root, err.message, 'error');
         }
       });
-
-      // Save table
       root.querySelector('#twp-save-table-btn')?.addEventListener('click', async () => {
         try {
-          if (!table.title.trim()) {
-            table.title = 'Nueva tabla';
-          }
+          if (!table.title.trim()) table.title = 'Nueva tabla';
           const saved =
             tableId > 0
               ? await api(`/tables/${tableId}`, { method: 'PUT', body: JSON.stringify(table) })
@@ -732,12 +986,13 @@
   }
 
   /* =========================================================================
-   * 3. PANTALLA: GRÁFICOS / CHARTS (page=tablaswp-charts)
+   * 3. PANTALLA: CONSTRUCTOR MODERNO DE GRÁFICOS (page=tablaswp-charts)
    * =======================================================================*/
   function initChartsManager(root) {
     let tables = [];
     let charts = [];
     let editing = null;
+    let selectedTableCols = [];
     let previewCleanup = null;
 
     async function load() {
@@ -752,19 +1007,24 @@
       }
     }
 
-    function openNewChart() {
-      editing = {
-        id: 0,
-        table_id: tables[0]?.id || 0,
-        title: 'Nuevo Gráfico',
-        engine: 'chartjs',
-        chart_type: 'bar',
-        follow_filtering: true,
-        group_data: true,
-        series_config: { label_column: '', value_columns: [], aggregation: 'SUM' },
-        options: { height: 360, show_legend: true },
-      };
+    async function loadParentColumns(tableId) {
+      if (!tableId) {
+        selectedTableCols = [];
+        return;
+      }
+      try {
+        const t = await api(`/tables/${tableId}`);
+        selectedTableCols = Array.isArray(t.columns) ? t.columns : [];
+      } catch (_e) {
+        selectedTableCols = [];
+      }
+    }
+
+    async function openEditor(chartObj) {
+      editing = chartObj;
+      await loadParentColumns(editing.table_id);
       render();
+      if (editing.id) renderPreview(editing.id);
     }
 
     async function renderPreview(chartId) {
@@ -774,12 +1034,11 @@
       try {
         const res = await api(`/charts/${chartId}/data`);
         if (window.TablasWPFrontend?.renderChartEngine) {
-          previewCleanup = window.TablasWPFrontend.renderChartEngine(box, {
-            engine: res.chart.engine,
-            chartType: res.chart.chart_type,
-            title: res.chart.title,
-            options: res.chart.options || {},
-          }, { labels: res.labels, series: res.series });
+          previewCleanup = window.TablasWPFrontend.renderChartEngine(
+            box,
+            { engine: 'chartjs', chartType: res.chart.chart_type, title: res.chart.title, options: res.chart.options || {} },
+            { labels: res.labels, series: res.series }
+          );
         }
       } catch (err) {
         box.innerHTML = `<div class="twp-notice twp-notice-error">${esc(err.message)}</div>`;
@@ -791,19 +1050,17 @@
         root.innerHTML = `
           <div class="twp-notice-slot"></div>
           <div class="twp-admin-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-              <strong>Gráficos Dinámicos (Google Charts · Chart.js · Highcharts · ApexCharts)</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+              <strong>Gráficos Dinámicos (Chart.js · Google Charts · Highcharts · ApexCharts)</strong>
               <button type="button" class="button button-primary" id="twp-new-chart-btn" ${tables.length === 0 ? 'disabled' : ''}>+ Crear nuevo gráfico</button>
             </div>
             ${
               tables.length === 0
-                ? `<div class="twp-notice twp-notice-info">Crea primero al menos una tabla en <strong>TablasWP → Todas las Tablas</strong> para generar gráficos vinculados.</div>`
+                ? `<div class="twp-notice twp-notice-info">Crea primero una tabla para poder generar gráficos vinculados.</div>`
                 : charts.length === 0
                   ? `<div class="twp-notice twp-notice-info">Aún no hay gráficos creados. Haz clic en <strong>+ Crear nuevo gráfico</strong>.</div>`
                   : `<table class="widefat striped">
-                      <thead>
-                        <tr><th>ID</th><th>Título</th><th>Motor</th><th>Tipo</th><th>Tabla Padre</th><th>Shortcode</th><th>Acciones</th></tr>
-                      </thead>
+                      <thead><tr><th>ID</th><th>Título</th><th>Motor</th><th>Tipo</th><th>Tabla</th><th>Shortcode</th><th>Acciones</th></tr></thead>
                       <tbody>
                         ${charts
                           .map(
@@ -814,12 +1071,7 @@
                             <td><span class="twp-badge">${esc(c.engine)}</span></td>
                             <td><code>${esc(c.chart_type)}</code></td>
                             <td>Tabla #${c.table_id}</td>
-                            <td>
-                              <span class="twp-shortcode-box">
-                                <code>[tablaswp_chart id="${c.id}"]</code>
-                                <button type="button" class="button button-small twp-copy-ch" data-sc='[tablaswp_chart id="${c.id}"]'>Copiar</button>
-                              </span>
-                            </td>
+                            <td><span class="twp-shortcode-box"><code>[tablaswp_chart id="${c.id}"]</code> <button type="button" class="button button-small twp-copy-ch" data-sc='[tablaswp_chart id="${c.id}"]'>Copiar</button></span></td>
                             <td>
                               <button type="button" class="button button-small button-primary twp-edit-ch" data-id="${c.id}">Editar</button>
                               <button type="button" class="button button-small twp-del-ch" data-id="${c.id}">Eliminar</button>
@@ -832,14 +1084,22 @@
             }
           </div>`;
 
-        root.querySelector('#twp-new-chart-btn')?.addEventListener('click', openNewChart);
+        root.querySelector('#twp-new-chart-btn')?.addEventListener('click', () =>
+          openEditor({
+            id: 0,
+            table_id: tables[0]?.id || 0,
+            title: 'Nuevo Gráfico',
+            engine: 'chartjs',
+            chart_type: 'bar',
+            follow_filtering: true,
+            group_data: true,
+            series_config: { label_column: '', value_columns: [], aggregation: 'SUM' },
+            options: { height: 360, show_legend: true },
+          })
+        );
         root.querySelectorAll('.twp-copy-ch').forEach((b) => b.addEventListener('click', () => copyShortcode(b.dataset.sc, b)));
         root.querySelectorAll('.twp-edit-ch').forEach((b) => {
-          b.addEventListener('click', () => {
-            editing = JSON.parse(JSON.stringify(charts.find((x) => x.id === Number(b.dataset.id))));
-            render();
-            renderPreview(editing.id);
-          });
+          b.addEventListener('click', () => openEditor(JSON.parse(JSON.stringify(charts.find((x) => x.id === Number(b.dataset.id))))));
         });
         root.querySelectorAll('.twp-del-ch').forEach((b) => {
           b.addEventListener('click', async () => {
@@ -851,92 +1111,133 @@
         return;
       }
 
+      const selectedValues = (editing.series_config?.value_columns || []).map((v) => (typeof v === 'string' ? v : v.key));
+
       root.innerHTML = `
         <div class="twp-notice-slot"></div>
         <div class="twp-split-layout">
           <div class="twp-admin-card">
-            <h2 style="margin-top:0;">${editing.id ? `Editar Gráfico #${editing.id}` : 'Constructor de Gráfico'}</h2>
-            <div class="twp-field" style="margin-bottom:12px;">
+            <h2 style="margin-top:0;">${editing.id ? `Editar Gráfico #${editing.id}` : 'Asistente de Gráficos'}</h2>
+            <div class="twp-field" style="margin-bottom:14px;">
               <label>Título del Gráfico</label>
               <input type="text" id="ch-title" value="${esc(editing.title)}" />
             </div>
-            <div class="twp-field" style="margin-bottom:12px;">
+            <div class="twp-field" style="margin-bottom:14px;">
               <label>Tabla Fuente</label>
               <select id="ch-table">
                 ${tables.map((t) => `<option value="${t.id}" ${Number(editing.table_id) === Number(t.id) ? 'selected' : ''}>#${t.id} — ${esc(t.title)}</option>`).join('')}
               </select>
             </div>
-            <div class="twp-form-grid" style="margin-bottom:12px;">
+            <div class="twp-field" style="margin-bottom:14px;">
+              <label>Motor de Gráficos</label>
+              <div class="twp-pill-group">
+                ${[
+                  { id: 'chartjs', label: 'Chart.js' },
+                  { id: 'google', label: 'Google Charts' },
+                  { id: 'highcharts', label: 'Highcharts' },
+                  { id: 'apexcharts', label: 'ApexCharts' },
+                ]
+                  .map((e) => `<button type="button" class="twp-pill ${editing.engine === e.id ? 'is-selected' : ''}" data-ch-engine="${e.id}">${e.label}</button>`)
+                  .join('')}
+              </div>
+            </div>
+            <div class="twp-field" style="margin-bottom:14px;">
+              <label>Tipo de Gráfico</label>
+              <div class="twp-pill-group">
+                ${[
+                  { id: 'bar', label: '📊 Barras' },
+                  { id: 'line', label: '📈 Líneas' },
+                  { id: 'area', label: '🏔️ Área' },
+                  { id: 'pie', label: '🥧 Pastel' },
+                  { id: 'doughnut', label: '🍩 Dona' },
+                  { id: 'radar', label: '🕸️ Radar' },
+                ]
+                  .map((t) => `<button type="button" class="twp-pill ${editing.chart_type === t.id ? 'is-selected' : ''}" data-ch-type="${t.id}">${t.label}</button>`)
+                  .join('')}
+              </div>
+            </div>
+            <div class="twp-form-grid" style="margin-bottom:14px;">
               <div class="twp-field">
-                <label>Motor de Gráficos</label>
-                <select id="ch-engine">
-                  <option value="chartjs" ${editing.engine === 'chartjs' ? 'selected' : ''}>Chart.js</option>
-                  <option value="google" ${editing.engine === 'google' ? 'selected' : ''}>Google Charts</option>
-                  <option value="highcharts" ${editing.engine === 'highcharts' ? 'selected' : ''}>Highcharts</option>
-                  <option value="apexcharts" ${editing.engine === 'apexcharts' ? 'selected' : ''}>ApexCharts</option>
+                <label>Columna de Etiquetas (Eje X)</label>
+                <select id="ch-label-col">
+                  <option value="">Automática</option>
+                  ${selectedTableCols.map((c) => `<option value="${esc(c.orig_header)}" ${editing.series_config?.label_column === c.orig_header ? 'selected' : ''}>${esc(c.display_header || c.orig_header)}</option>`).join('')}
                 </select>
               </div>
               <div class="twp-field">
-                <label>Tipo de Gráfico</label>
-                <select id="ch-type">
-                  ${['bar', 'line', 'area', 'pie', 'doughnut', 'radar'].map((t) => `<option value="${t}" ${editing.chart_type === t ? 'selected' : ''}>${t}</option>`).join('')}
-                </select>
-              </div>
-            </div>
-            <div class="twp-form-grid" style="margin-bottom:12px;">
-              <div class="twp-field">
-                <label>Columna de Etiquetas / Eje X (vacío = automática)</label>
-                <input type="text" id="ch-label-col" value="${esc(editing.series_config?.label_column || '')}" placeholder="ej. categoria" />
-              </div>
-              <div class="twp-field">
-                <label>Columnas de Valores / Eje Y (separadas por coma)</label>
-                <input type="text" id="ch-val-cols" value="${esc((editing.series_config?.value_columns || []).map((v) => (typeof v === 'string' ? v : v.key)).join(', '))}" placeholder="ej. monto, cantidad" />
-              </div>
-            </div>
-            <div class="twp-form-grid" style="margin-bottom:12px;">
-              <div class="twp-field">
-                <label>Agrupación</label>
+                <label>Operación de Agrupación</label>
                 <select id="ch-agg">
                   ${['SUM', 'AVG', 'COUNT', 'MIN', 'MAX'].map((op) => `<option value="${op}" ${(editing.series_config?.aggregation || 'SUM') === op ? 'selected' : ''}>${op}</option>`).join('')}
                 </select>
               </div>
-              <div class="twp-field">
-                <label>Altura (px)</label>
-                <input type="number" min="200" max="900" id="ch-height" value="${esc(editing.options?.height || 360)}" />
+            </div>
+            <div class="twp-field" style="margin-bottom:14px;">
+              <label>Columnas de Valores (Eje Y)</label>
+              <div style="display:flex;flex-wrap:wrap;gap:10px;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+                ${
+                  selectedTableCols.length === 0
+                    ? '<span class="description">La tabla aún no tiene columnas definidas.</span>'
+                    : selectedTableCols
+                        .map(
+                          (c) =>
+                            `<label style="font-weight:500;margin:0;"><input type="checkbox" class="ch-val-cb" value="${esc(c.orig_header)}" ${selectedValues.includes(c.orig_header) ? 'checked' : ''} /> ${esc(c.display_header || c.orig_header)}</label>`
+                        )
+                        .join('')
+                }
               </div>
             </div>
-            <p>
-              <label style="display:block;"><input type="checkbox" id="ch-follow" ${editing.follow_filtering ? 'checked' : ''} /> Seguir filtros de la tabla en tiempo real</label>
-              <label style="display:block;"><input type="checkbox" id="ch-group" ${editing.group_data ? 'checked' : ''} /> Agrupar valores con la misma etiqueta</label>
-            </p>
-            <p>
-              <button type="button" class="button button-primary" id="ch-save-btn">Guardar Gráfico</button>
-              <button type="button" class="button" id="ch-cancel-btn">Volver</button>
-            </p>
+            <div class="twp-form-grid" style="margin-bottom:14px;">
+              <div class="twp-field"><label>Altura (px)</label><input type="number" min="200" max="900" id="ch-height" value="${esc(editing.options?.height || 360)}" /></div>
+              <div class="twp-field">
+                <label>Opciones dinámicas</label>
+                <label><input type="checkbox" id="ch-follow" ${editing.follow_filtering ? 'checked' : ''} /> Seguir filtros de la tabla</label>
+                <label><input type="checkbox" id="ch-group" ${editing.group_data ? 'checked' : ''} /> Agrupar valores repetidos</label>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="button button-primary" id="ch-save-btn">💾 Guardar Gráfico</button>
+              <button type="button" class="button" id="ch-cancel-btn">← Volver</button>
+            </div>
           </div>
+
           <div class="twp-chart-preview-box">
-            <h3 style="margin-top:0;">Vista Previa</h3>
-            <div id="twp-chart-preview-host"><p>Guarda el gráfico para ver la vista previa en vivo.</p></div>
+            <h3 style="margin-top:0;">👁️ Vista Previa en Vivo</h3>
+            <div id="twp-chart-preview-host"><p class="description">Haz clic en <strong>Guardar Gráfico</strong> para visualizar la vista previa.</p></div>
           </div>
         </div>`;
 
+      root.querySelector('#ch-table').addEventListener('change', async (e) => {
+        editing.table_id = Number(e.target.value);
+        await loadParentColumns(editing.table_id);
+        render();
+      });
+      root.querySelectorAll('[data-ch-engine]').forEach((b) =>
+        b.addEventListener('click', () => {
+          editing.engine = b.dataset.chEngine;
+          render();
+        })
+      );
+      root.querySelectorAll('[data-ch-type]').forEach((b) =>
+        b.addEventListener('click', () => {
+          editing.chart_type = b.dataset.chType;
+          render();
+        })
+      );
       root.querySelector('#ch-cancel-btn').addEventListener('click', () => {
         editing = null;
         load();
       });
-
       root.querySelector('#ch-save-btn').addEventListener('click', async () => {
-        const valRaw = root.querySelector('#ch-val-cols').value.trim();
-        const valCols = valRaw ? valRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+        const valCols = Array.from(root.querySelectorAll('.ch-val-cb:checked')).map((cb) => cb.value);
         const payload = {
           title: root.querySelector('#ch-title').value.trim() || 'Gráfico',
           table_id: Number(root.querySelector('#ch-table').value),
-          engine: root.querySelector('#ch-engine').value,
-          chart_type: root.querySelector('#ch-type').value,
+          engine: editing.engine,
+          chart_type: editing.chart_type,
           follow_filtering: root.querySelector('#ch-follow').checked,
           group_data: root.querySelector('#ch-group').checked,
           series_config: {
-            label_column: root.querySelector('#ch-label-col').value.trim(),
+            label_column: root.querySelector('#ch-label-col').value,
             value_columns: valCols,
             aggregation: root.querySelector('#ch-agg').value,
           },
@@ -957,113 +1258,10 @@
         }
       });
 
-      if (editing.id) {
-        renderPreview(editing.id);
-      }
+      if (editing.id) renderPreview(editing.id);
     }
 
     load();
-  }
-
-  /* =========================================================================
-   * 4. PANTALLA: TABLASWP AI (page=tablaswp-ai)
-   * =======================================================================*/
-  function initAiWorkspace(root) {
-    let mode = 'table';
-    let draft = null;
-    let tables = [];
-
-    api('/tables?per_page=100')
-      .then((r) => {
-        tables = Array.isArray(r.items) ? r.items : [];
-        render();
-      })
-      .catch(() => render());
-
-    function render() {
-      root.innerHTML = `
-        <div class="twp-notice-slot"></div>
-        <div class="twp-split-layout">
-          <div class="twp-admin-card">
-            <h2 style="margin-top:0;">TablasWP AI — Asistente Generativo</h2>
-            <div class="twp-tabs">
-              <button type="button" class="twp-tab-btn ${mode === 'table' ? 'is-active' : ''}" data-mode="table">Generar Tabla</button>
-              <button type="button" class="twp-tab-btn ${mode === 'sql' ? 'is-active' : ''}" data-mode="sql">Generar SQL</button>
-              <button type="button" class="twp-tab-btn ${mode === 'chart' ? 'is-active' : ''}" data-mode="chart">Sugerir Gráfico</button>
-            </div>
-            ${
-              mode === 'chart'
-                ? `<div class="twp-field" style="margin-bottom:12px;">
-                    <label>Tabla objetivo</label>
-                    <select id="ai-table-id">${tables.map((t) => `<option value="${t.id}">#${t.id} — ${esc(t.title)}</option>`).join('')}</select>
-                  </div>`
-                : ''
-            }
-            <div class="twp-field" style="margin-bottom:12px;">
-              <label>Describe lo que necesitas</label>
-              <textarea id="ai-prompt" rows="5" placeholder="Ej. Crea una tabla de inventario de productos con código, nombre, categoría, stock y precio..."></textarea>
-            </div>
-            <button type="button" class="button button-primary" id="ai-gen-btn">Generar Borrador IA</button>
-            <p class="description" style="margin-top:10px;">Configura tu API Key de Gemini u OpenAI en <strong>TablasWP → Configuración</strong>.</p>
-          </div>
-          <div class="twp-admin-card">
-            <h2 style="margin-top:0;">Vista Previa de Borrador (antes de guardar)</h2>
-            ${
-              !draft
-                ? '<p class="description">Aquí aparecerá el borrador generado por la IA para que puedas revisarlo antes de guardarlo en WordPress.</p>'
-                : `
-                  <p><strong>Título:</strong> ${esc(draft.title)}</p>
-                  <pre style="background:#f8fafc;padding:12px;border-radius:6px;overflow:auto;max-height:320px;">${esc(JSON.stringify(draft, null, 2))}</pre>
-                  <p>
-                    <button type="button" class="button button-primary" id="ai-commit-btn">Confirmar y Guardar</button>
-                    <button type="button" class="button" id="ai-discard-btn">Descartar</button>
-                  </p>`
-            }
-          </div>
-        </div>`;
-
-      root.querySelectorAll('[data-mode]').forEach((b) => {
-        b.addEventListener('click', () => {
-          mode = b.dataset.mode;
-          draft = null;
-          render();
-        });
-      });
-
-      root.querySelector('#ai-gen-btn')?.addEventListener('click', async (e) => {
-        const prompt = root.querySelector('#ai-prompt').value.trim();
-        if (!prompt) return;
-        e.target.disabled = true;
-        e.target.textContent = 'Generando...';
-        try {
-          const payload = mode === 'chart' ? { table_id: Number(root.querySelector('#ai-table-id')?.value || 0), prompt } : { prompt };
-          draft = await api(`/ai/draft/${mode}`, { method: 'POST', body: JSON.stringify(payload) });
-          render();
-          showNotice(root, 'Borrador generado. Revísalo y haz clic en Confirmar y Guardar.', 'info');
-        } catch (err) {
-          showNotice(root, err.message, 'error');
-        } finally {
-          e.target.disabled = false;
-          e.target.textContent = 'Generar Borrador IA';
-        }
-      });
-
-      root.querySelector('#ai-discard-btn')?.addEventListener('click', () => {
-        draft = null;
-        render();
-      });
-
-      root.querySelector('#ai-commit-btn')?.addEventListener('click', async () => {
-        try {
-          const res = await api('/ai/draft/commit', { method: 'POST', body: JSON.stringify(draft) });
-          draft = null;
-          render();
-          showNotice(root, `Guardado correctamente (${res.type} #${res.id}).`, 'success');
-        } catch (err) {
-          showNotice(root, err.message, 'error');
-        }
-      });
-    }
   }
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -1073,6 +1271,5 @@
     if (screen === 'tables') initTablesList(app);
     else if (screen === 'editor') initTableEditor(app);
     else if (screen === 'charts') initChartsManager(app);
-    else if (screen === 'ai') initAiWorkspace(app);
   });
 })();

@@ -127,6 +127,13 @@ final class TablesController
             'permission_callback' => '__return_true', // RBAC validado dentro del callback según configuración de la tabla.
         ]);
 
+        // Importación masiva de filas y columnas (CSV, TXT, TSV, JSON).
+        register_rest_route(self::NAMESPACE, '/tables/(?P<id>\d+)/import', [
+            'methods'             => WP_REST_Server::CREATABLE,
+            'callback'            => [$this, 'importTableData'],
+            'permission_callback' => [$this, 'canEditTables'],
+        ]);
+
         // Probar conector de fuente de datos y sincronizar caché.
         register_rest_route(self::NAMESPACE, '/sources/test', [
             'methods'             => WP_REST_Server::CREATABLE,
@@ -388,6 +395,44 @@ final class TablesController
         } catch (\Throwable $e) {
             return new WP_Error('tablaswp_query_error', $e->getMessage(), ['status' => 400]);
         }
+    }
+
+    public function importTableData(WP_REST_Request $request): WP_REST_Response|WP_Error
+    {
+        $id    = (int) $request->get_param('id');
+        $table = $this->tables->find($id);
+        if ($table === null) {
+            return new WP_Error('tablaswp_not_found', __('Tabla no encontrada.', 'tablaswp'), ['status' => 404]);
+        }
+
+        $params  = $request->get_json_params();
+        $mode    = sanitize_key((string) ($params['mode'] ?? 'replace')); // replace | append
+        $columns = is_array($params['columns'] ?? null) ? $params['columns'] : [];
+        $rows    = is_array($params['rows'] ?? null) ? $params['rows'] : [];
+
+        if ($columns !== []) {
+            $this->tables->saveColumns($id, $columns);
+        }
+
+        $imported = 0;
+        if ($mode === 'append') {
+            foreach ($rows as $row) {
+                if (is_array($row) && $this->rows->insert($id, $row) > 0) {
+                    $imported++;
+                }
+            }
+        } else {
+            $imported = $this->rows->replaceAll($id, $rows);
+        }
+
+        $this->cache->invalidate($id);
+
+        return new WP_REST_Response([
+            'imported' => $imported,
+            'columns'  => count($columns),
+            'mode'     => $mode,
+            'table'    => $this->tables->find($id),
+        ], 200);
     }
 
     public function testDataSource(WP_REST_Request $request): WP_REST_Response|WP_Error
