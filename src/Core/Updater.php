@@ -73,10 +73,9 @@ final class Updater
             version_compare(get_bloginfo('version'), $requires_wp, '>=') &&
             version_compare(PHP_VERSION, $requires_php, '>=')
         ) {
-            $package = '';
-            if ($this->license_manager->isValid() && !empty($remote->download_url)) {
-                $package = esc_url_raw((string) $remote->download_url);
-            }
+            $package = !empty($remote->download_url)
+                ? esc_url_raw((string) $remote->download_url)
+                : '';
 
             $update_obj               = new \stdClass();
             $update_obj->id           = TABLASWP_BASENAME;
@@ -90,6 +89,14 @@ final class Updater
 
             if (!empty($remote->icons) && is_object($remote->icons)) {
                 $update_obj->icons = (array) $remote->icons;
+            } else {
+                $icon_url          = TABLASWP_URL . 'assets/images/icon.svg';
+                $update_obj->icons = [
+                    'svg'     => $icon_url,
+                    '1x'      => $icon_url,
+                    '2x'      => $icon_url,
+                    'default' => $icon_url,
+                ];
             }
 
             $transient->response[TABLASWP_BASENAME] = $update_obj;
@@ -138,9 +145,21 @@ final class Updater
         $info->tested         = isset($remote->tested) ? sanitize_text_field((string) $remote->tested) : '';
         $info->requires_php   = isset($remote->requires_php) ? sanitize_text_field((string) $remote->requires_php) : TABLASWP_MIN_PHP;
         $info->last_updated   = isset($remote->last_updated) ? sanitize_text_field((string) $remote->last_updated) : '';
-        $info->download_link  = ($this->license_manager->isValid() && !empty($remote->download_url))
+        $info->download_link  = !empty($remote->download_url)
             ? esc_url_raw((string) $remote->download_url)
             : '';
+
+        if (!empty($remote->icons) && is_object($remote->icons)) {
+            $info->icons = (array) $remote->icons;
+        } else {
+            $icon_url    = TABLASWP_URL . 'assets/images/icon.svg';
+            $info->icons = [
+                'svg'     => $icon_url,
+                '1x'      => $icon_url,
+                '2x'      => $icon_url,
+                'default' => $icon_url,
+            ];
+        }
 
         $sections = [];
         if (isset($remote->sections) && is_object($remote->sections)) {

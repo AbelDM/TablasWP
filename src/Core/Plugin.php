@@ -2,9 +2,9 @@
 /**
  * Orquestador principal (Singleton) de TablasWP.
  *
- * Inicializa la capa de seguridad (Encryption, LicenseManager), el actualizador
- * de GitHub (Updater), internacionalización y las pantallas administrativas base
- * (Configuración/Licencia y Acerca de / Soporte).
+ * Inicializa todos los servicios (Encryption, Updater, CRUD, Server-Side,
+ * Shortcodes, Gráficos, TablasWP AI, Endpoint MCP y Addons modulares) en modo
+ * abierto sin licencia y registra el panel de administración con ícono propio.
  *
  * @package TablasWP\Core
  */
@@ -168,7 +168,6 @@ final class Plugin
             add_action('admin_post_tablaswp_save_credentials', [$this, 'handleSaveCredentials']);
             add_action('admin_post_tablaswp_save_ai_mcp', [$this, 'handleSaveAiMcpSettings']);
             add_action('admin_post_tablaswp_toggle_addon', [$this, 'handleToggleAddon']);
-            add_action('admin_post_tablaswp_license_action', [$this, 'handleLicenseAction']);
         }
     }
 
@@ -247,7 +246,7 @@ final class Plugin
     }
 
     /**
-     * Registra el menú principal de TablasWP en el panel de administración.
+     * Registra el menú principal de TablasWP con ícono SVG propio.
      */
     public function registerAdminMenu(): void
     {
@@ -257,7 +256,7 @@ final class Plugin
             'manage_options',
             'tablaswp',
             [$this, 'renderDashboardPage'],
-            'dashicons-editor-table',
+            $this->getAdminMenuIcon(),
             30
         );
 
@@ -272,8 +271,8 @@ final class Plugin
 
         add_submenu_page(
             'tablaswp',
-            __('Configuración y Licencia', 'tablaswp'),
-            __('Configuración y Licencia', 'tablaswp'),
+            __('Configuración', 'tablaswp'),
+            __('Configuración', 'tablaswp'),
             'manage_options',
             'tablaswp-settings',
             [$this, 'renderSettingsPage']
@@ -287,6 +286,22 @@ final class Plugin
             'tablaswp-about',
             [$this, 'renderAboutPage']
         );
+    }
+
+    /**
+     * Devuelve el ícono SVG del menú de administración de WordPress en base64.
+     */
+    private function getAdminMenuIcon(): string
+    {
+        $icon_path = TABLASWP_PATH . 'assets/images/menu-icon.svg';
+        if (is_readable($icon_path)) {
+            $svg = file_get_contents($icon_path);
+            if (is_string($svg) && $svg !== '') {
+                return 'data:image/svg+xml;base64,' . base64_encode($svg);
+            }
+        }
+
+        return 'dashicons-editor-table';
     }
 
     /**
@@ -306,8 +321,6 @@ final class Plugin
         }
 
         $sensitive_fields = [
-            'license_api_url',
-            'license_api_anon_key',
             'google_sheets_json',
             'airtable_api_key',
             'ai_api_key',
@@ -320,9 +333,7 @@ final class Plugin
             }
 
             $raw = wp_unslash((string) $_POST[$field]);
-            $val = $field === 'license_api_url'
-                ? esc_url_raw(trim($raw))
-                : sanitize_textarea_field(trim($raw));
+            $val = sanitize_textarea_field(trim($raw));
 
             if ($val !== '') {
                 $existing[$field] = $this->encryption->encrypt($val);
@@ -372,41 +383,31 @@ final class Plugin
     }
 
     /**
-     * Procesa la activación, revalidación o desactivación de la licencia.
+     * Activa o desactiva un Addon modular desde el panel de administración.
      */
-    public function handleLicenseAction(): void
+    public function handleToggleAddon(): void
     {
-        if (!current_user_can('manage_options')) {
-            wp_die(esc_html__('No tienes permisos para realizar esta acción.', 'tablaswp'), 403);
+        if (!current_user_can('manage_options') && !current_user_can('tablaswp_manage_addons')) {
+            wp_die(esc_html__('No tienes permisos para gestionar Addons.', 'tablaswp'), 403);
         }
 
-        check_admin_referer('tablaswp_license_action', 'tablaswp_nonce');
+        check_admin_referer('tablaswp_toggle_addon_action', 'tablaswp_nonce');
 
-        $op = isset($_POST['license_op']) ? sanitize_key(wp_unslash((string) $_POST['license_op'])) : '';
+        $slug    = isset($_POST['addon_slug']) ? sanitize_key(wp_unslash((string) $_POST['addon_slug'])) : '';
+        $enabled = !empty($_POST['addon_enable']);
+        $ok      = $this->addons->setEnabled($slug, $enabled);
 
-        if ($op === 'activate') {
-            $key    = isset($_POST['license_key']) ? sanitize_text_field(wp_unslash((string) $_POST['license_key'])) : '';
-            $result = $this->license_manager->activate($key);
-        } elseif ($op === 'deactivate') {
-            $result = $this->license_manager->deactivate();
-        } elseif ($op === 'revalidate') {
-            $result = $this->license_manager->revalidate(true);
-        } else {
-            $result = [
-                'success' => false,
-                'status'  => 'invalid_action',
-                'message' => __('Acción de licencia no válida.', 'tablaswp'),
-            ];
-        }
-
-        set_transient('tablaswp_admin_flash_' . get_current_user_id(), $result, 60);
-
-        wp_safe_redirect(admin_url('admin.php?page=tablaswp-settings'));
+        wp_safe_redirect(
+            add_query_arg(
+                ['page' => 'tablaswp-addons', 'status' => $ok ? 'updated' : 'error'],
+                admin_url('admin.php')
+            )
+        );
         exit;
     }
 
     /**
-     * Pantalla principal (base preparada para Fase 2 y Fase 3).
+     * Pantalla principal de TablasWP.
      */
     public function renderDashboardPage(): void
     {
@@ -414,46 +415,28 @@ final class Plugin
             return;
         }
 
-        $status = $this->license_manager->getStatus();
-        if (isset($_GET['updated']) && sanitize_key((string) $_GET['updated']) === 'ai_mcp') {
-            echo '<div class="notice notice-success is-dismissible"><p>' .
-                esc_html__('Configuración de TablasWP AI y Endpoint MCP guardada.', 'tablaswp') .
-                '</p></div>';
-        }
-
-        $settings    = get_option('tablaswp_settings', []);
-        $ai_provider = is_array($settings) ? (string) ($settings['ai_provider'] ?? 'gemini') : 'gemini';
-        $mcp_enabled = is_array($settings) && !empty($settings['mcp_enabled']);
+        $tables_list = $this->tables->list(['per_page' => 20]);
         ?>
         <div class="wrap">
-            <h1><?php esc_html_e('TablasWP — Panel Principal', 'tablaswp'); ?></h1>
+            <h1 style="display:flex;align-items:center;gap:10px;">
+                <img src="<?php echo esc_url(TABLASWP_URL . 'assets/images/icon.svg'); ?>" alt="TablasWP" width="32" height="32" style="border-radius:6px;" />
+                <?php esc_html_e('TablasWP — Panel Principal', 'tablaswp'); ?>
+            </h1>
             <p>
                 <?php
                 printf(
-                    /* translators: %s: License status */
-                    esc_html__('Estado de licencia: %s', 'tablaswp'),
-                    '<strong>' . esc_html(strtoupper($status['status'])) . '</strong>'
+                    /* translators: %d: Total tables count */
+                    esc_html__('Tablas registradas: %d · Modo abierto activo (todos los módulos, gráficos, IA, MCP y Addons habilitados sin licencia).', 'tablaswp'),
+                    (int) $tables_list['total']
                 );
-                if (isset($_GET['updated']) && sanitize_key((string) $_GET['updated']) === 'ai_mcp') {
-            echo '<div class="notice notice-success is-dismissible"><p>' .
-                esc_html__('Configuración de TablasWP AI y Endpoint MCP guardada.', 'tablaswp') .
-                '</p></div>';
-        }
-
-        $settings    = get_option('tablaswp_settings', []);
-        $ai_provider = is_array($settings) ? (string) ($settings['ai_provider'] ?? 'gemini') : 'gemini';
-        $mcp_enabled = is_array($settings) && !empty($settings['mcp_enabled']);
-        ?>
-            </p>
-            <p>
-                <?php esc_html_e('Arquitectura núcleo inicializada (Fase 1). Los módulos CRUD, Server-Side, Gráficos, IA y Addons se integran en las siguientes fases.', 'tablaswp'); ?>
+                ?>
             </p>
         </div>
         <?php
     }
 
     /**
-     * Pantalla de Licencia y Credenciales Externas (todos los campos vacíos por defecto).
+     * Pantalla de Configuración, Bóveda de Credenciales Cifradas y Ajustes de IA/MCP.
      */
     public function renderSettingsPage(): void
     {
@@ -461,23 +444,12 @@ final class Plugin
             return;
         }
 
-        $status = $this->license_manager->getStatus();
-        $flash  = get_transient('tablaswp_admin_flash_' . get_current_user_id());
-        if (is_array($flash)) {
-            delete_transient('tablaswp_admin_flash_' . get_current_user_id());
-            printf(
-                '<div class="notice notice-%s is-dismissible"><p>%s</p></div>',
-                !empty($flash['success']) ? 'success' : 'error',
-                esc_html((string) ($flash['message'] ?? ''))
-            );
-        }
-
-        if (isset($_GET['updated']) && sanitize_key((string) $_GET['updated']) === 'credentials') {
+        $updated = isset($_GET['updated']) ? sanitize_key((string) $_GET['updated']) : '';
+        if ($updated === 'credentials') {
             echo '<div class="notice notice-success is-dismissible"><p>' .
                 esc_html__('Credenciales cifradas (AES-256-CBC) y guardadas correctamente.', 'tablaswp') .
                 '</p></div>';
-        }
-        if (isset($_GET['updated']) && sanitize_key((string) $_GET['updated']) === 'ai_mcp') {
+        } elseif ($updated === 'ai_mcp') {
             echo '<div class="notice notice-success is-dismissible"><p>' .
                 esc_html__('Configuración de TablasWP AI y Endpoint MCP guardada.', 'tablaswp') .
                 '</p></div>';
@@ -488,50 +460,9 @@ final class Plugin
         $mcp_enabled = is_array($settings) && !empty($settings['mcp_enabled']);
         ?>
         <div class="wrap">
-            <h1><?php esc_html_e('TablasWP — Configuración y Licencia', 'tablaswp'); ?></h1>
+            <h1><?php esc_html_e('TablasWP — Configuración', 'tablaswp'); ?></h1>
 
-            <h2><?php esc_html_e('1. Activación de Licencia por Dominio', 'tablaswp'); ?></h2>
-            <p>
-                <?php
-                printf(
-                    /* translators: 1: Normalized domain, 2: License status */
-                    esc_html__('Dominio vinculado: %1$s | Estado actual: %2$s', 'tablaswp'),
-                    '<code>' . esc_html($status['domain']) . '</code>',
-                    '<strong>' . esc_html(strtoupper($status['status'])) . '</strong>'
-                );
-                if (isset($_GET['updated']) && sanitize_key((string) $_GET['updated']) === 'ai_mcp') {
-            echo '<div class="notice notice-success is-dismissible"><p>' .
-                esc_html__('Configuración de TablasWP AI y Endpoint MCP guardada.', 'tablaswp') .
-                '</p></div>';
-        }
-
-        $settings    = get_option('tablaswp_settings', []);
-        $ai_provider = is_array($settings) ? (string) ($settings['ai_provider'] ?? 'gemini') : 'gemini';
-        $mcp_enabled = is_array($settings) && !empty($settings['mcp_enabled']);
-        ?>
-            </p>
-
-            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                <input type="hidden" name="action" value="tablaswp_license_action" />
-                <?php wp_nonce_field('tablaswp_license_action', 'tablaswp_nonce'); ?>
-                <table class="form-table" role="presentation">
-                    <tr>
-                        <th scope="row"><label for="twp_license_key"><?php esc_html_e('Clave de Licencia', 'tablaswp'); ?></label></th>
-                        <td>
-                            <input type="password" id="twp_license_key" name="license_key" value="" class="regular-text" autocomplete="off" placeholder="<?php esc_attr_e('Ingresa tu clave de licencia', 'tablaswp'); ?>" />
-                        </td>
-                    </tr>
-                </table>
-                <p class="submit">
-                    <button type="submit" name="license_op" value="activate" class="button button-primary"><?php esc_html_e('Activar Licencia', 'tablaswp'); ?></button>
-                    <button type="submit" name="license_op" value="revalidate" class="button"><?php esc_html_e('Revalidar Ahora', 'tablaswp'); ?></button>
-                    <button type="submit" name="license_op" value="deactivate" class="button"><?php esc_html_e('Desactivar en este Dominio', 'tablaswp'); ?></button>
-                </p>
-            </form>
-
-            <hr />
-
-            <h2><?php esc_html_e('2. Bóveda de Credenciales Externas (AES-256-CBC)', 'tablaswp'); ?></h2>
+            <h2><?php esc_html_e('1. Bóveda de Credenciales Externas (AES-256-CBC)', 'tablaswp'); ?></h2>
             <p class="description">
                 <?php esc_html_e('Por seguridad, las credenciales guardadas nunca se muestran nuevamente en texto plano. Deja un campo vacío para conservar su valor cifrado actual.', 'tablaswp'); ?>
             </p>
@@ -539,14 +470,6 @@ final class Plugin
                 <input type="hidden" name="action" value="tablaswp_save_credentials" />
                 <?php wp_nonce_field('tablaswp_save_credentials_action', 'tablaswp_nonce'); ?>
                 <table class="form-table" role="presentation">
-                    <tr>
-                        <th scope="row"><label for="twp_license_api_url"><?php esc_html_e('URL Servidor de Licencias (Supabase / REST)', 'tablaswp'); ?></label></th>
-                        <td><input type="url" id="twp_license_api_url" name="license_api_url" value="" class="regular-text" autocomplete="off" /></td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><label for="twp_license_api_anon_key"><?php esc_html_e('Supabase Anon Key / API Token', 'tablaswp'); ?></label></th>
-                        <td><input type="password" id="twp_license_api_anon_key" name="license_api_anon_key" value="" class="regular-text" autocomplete="off" /></td>
-                    </tr>
                     <tr>
                         <th scope="row"><label for="twp_ai_api_key"><?php esc_html_e('API Key de IA (Gemini / OpenAI)', 'tablaswp'); ?></label></th>
                         <td><input type="password" id="twp_ai_api_key" name="ai_api_key" value="" class="regular-text" autocomplete="off" /></td>
@@ -569,7 +492,7 @@ final class Plugin
 
             <hr />
 
-            <h2><?php esc_html_e('3. TablasWP AI y Endpoint MCP (Model Context Protocol)', 'tablaswp'); ?></h2>
+            <h2><?php esc_html_e('2. TablasWP AI y Endpoint MCP (Model Context Protocol)', 'tablaswp'); ?></h2>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="tablaswp_save_ai_mcp" />
                 <?php wp_nonce_field('tablaswp_save_ai_mcp_action', 'tablaswp_nonce'); ?>
@@ -604,30 +527,6 @@ final class Plugin
     }
 
     /**
-     * Activa o desactiva un Addon modular desde el panel de administración.
-     */
-    public function handleToggleAddon(): void
-    {
-        if (!current_user_can('manage_options') && !current_user_can('tablaswp_manage_addons')) {
-            wp_die(esc_html__('No tienes permisos para gestionar Addons.', 'tablaswp'), 403);
-        }
-
-        check_admin_referer('tablaswp_toggle_addon_action', 'tablaswp_nonce');
-
-        $slug    = isset($_POST['addon_slug']) ? sanitize_key(wp_unslash((string) $_POST['addon_slug'])) : '';
-        $enabled = !empty($_POST['addon_enable']);
-        $ok      = $this->addons->setEnabled($slug, $enabled);
-
-        wp_safe_redirect(
-            add_query_arg(
-                ['page' => 'tablaswp-addons', 'status' => $ok ? 'updated' : 'blocked'],
-                admin_url('admin.php')
-            )
-        );
-        exit;
-    }
-
-    /**
      * Pantalla de gestión de Addons activables/desactivables.
      */
     public function renderAddonsPage(): void
@@ -639,8 +538,6 @@ final class Plugin
         $status_param = isset($_GET['status']) ? sanitize_key((string) $_GET['status']) : '';
         if ($status_param === 'updated') {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Estado del Addon actualizado correctamente.', 'tablaswp') . '</p></div>';
-        } elseif ($status_param === 'blocked') {
-            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html__('Activa una licencia válida para habilitar este Addon.', 'tablaswp') . '</p></div>';
         }
 
         $addons = $this->addons->listAll();
@@ -652,7 +549,7 @@ final class Plugin
                     <tr>
                         <th><?php esc_html_e('Addon', 'tablaswp'); ?></th>
                         <th><?php esc_html_e('Descripción', 'tablaswp'); ?></th>
-                        <th><?php esc_html_e('Licencia / Flag', 'tablaswp'); ?></th>
+                        <th><?php esc_html_e('Estado', 'tablaswp'); ?></th>
                         <th><?php esc_html_e('Acción', 'tablaswp'); ?></th>
                     </tr>
                 </thead>
@@ -662,8 +559,11 @@ final class Plugin
                             <td><strong><?php echo esc_html((string) $addon['name']); ?></strong></td>
                             <td><?php echo esc_html((string) $addon['description']); ?></td>
                             <td>
-                                <code><?php echo esc_html((string) $addon['feature_flag']); ?></code><br />
-                                <?php echo !empty($addon['licensed']) ? '<span style="color:#059669;">' . esc_html__('Autorizado', 'tablaswp') . '</span>' : '<span style="color:#dc2626;">' . esc_html__('Requiere licencia', 'tablaswp') . '</span>'; ?>
+                                <?php if (!empty($addon['enabled'])) : ?>
+                                    <span style="color:#059669;font-weight:600;"><?php esc_html_e('Activo', 'tablaswp'); ?></span>
+                                <?php else : ?>
+                                    <span style="color:#64748b;"><?php esc_html_e('Inactivo', 'tablaswp'); ?></span>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
@@ -671,7 +571,7 @@ final class Plugin
                                     <?php wp_nonce_field('tablaswp_toggle_addon_action', 'tablaswp_nonce'); ?>
                                     <input type="hidden" name="addon_slug" value="<?php echo esc_attr((string) $addon['slug']); ?>" />
                                     <input type="hidden" name="addon_enable" value="<?php echo !empty($addon['enabled']) ? '0' : '1'; ?>" />
-                                    <button type="submit" class="button <?php echo !empty($addon['enabled']) ? '' : 'button-primary'; ?>" <?php disabled(empty($addon['licensed']) && empty($addon['enabled'])); ?>>
+                                    <button type="submit" class="button <?php echo !empty($addon['enabled']) ? '' : 'button-primary'; ?>">
                                         <?php echo !empty($addon['enabled']) ? esc_html__('Desactivar', 'tablaswp') : esc_html__('Activar', 'tablaswp'); ?>
                                     </button>
                                 </form>
@@ -685,27 +585,21 @@ final class Plugin
     }
 
     /**
-     * Pantalla "Acerca de / Soporte" con datos oficiales de Abel Daza y WhatsApp.
+     * Pantalla "Acerca de / Soporte" con ícono y datos oficiales de Abel Daza y WhatsApp.
      */
     public function renderAboutPage(): void
     {
         if (!current_user_can('manage_options')) {
             return;
         }
-        if (isset($_GET['updated']) && sanitize_key((string) $_GET['updated']) === 'ai_mcp') {
-            echo '<div class="notice notice-success is-dismissible"><p>' .
-                esc_html__('Configuración de TablasWP AI y Endpoint MCP guardada.', 'tablaswp') .
-                '</p></div>';
-        }
-
-        $settings    = get_option('tablaswp_settings', []);
-        $ai_provider = is_array($settings) ? (string) ($settings['ai_provider'] ?? 'gemini') : 'gemini';
-        $mcp_enabled = is_array($settings) && !empty($settings['mcp_enabled']);
         ?>
         <div class="wrap">
             <h1><?php esc_html_e('Acerca de TablasWP / Soporte Técnico', 'tablaswp'); ?></h1>
             <div class="card" style="max-width: 680px; padding: 20px;">
-                <h2>TablasWP v<?php echo esc_html(TABLASWP_VERSION); ?></h2>
+                <div style="display:flex;align-items:center;gap:14px;margin-bottom:10px;">
+                    <img src="<?php echo esc_url(TABLASWP_URL . 'assets/images/icon.svg'); ?>" alt="TablasWP" width="56" height="56" style="border-radius:12px;" />
+                    <h2 style="margin:0;">TablasWP v<?php echo esc_html(TABLASWP_VERSION); ?></h2>
+                </div>
                 <p>
                     <?php esc_html_e('Plugin empresarial de tablas dinámicas, procesamiento Server-Side, gráficos interactivos, asistente de IA, endpoint MCP y Addons modulares para WordPress.', 'tablaswp'); ?>
                 </p>
@@ -725,16 +619,7 @@ final class Plugin
                                         esc_html__('Contactar por WhatsApp (%s)', 'tablaswp'),
                                         esc_html(TABLASWP_SUPPORT_PHONE)
                                     );
-                                    if (isset($_GET['updated']) && sanitize_key((string) $_GET['updated']) === 'ai_mcp') {
-            echo '<div class="notice notice-success is-dismissible"><p>' .
-                esc_html__('Configuración de TablasWP AI y Endpoint MCP guardada.', 'tablaswp') .
-                '</p></div>';
-        }
-
-        $settings    = get_option('tablaswp_settings', []);
-        $ai_provider = is_array($settings) ? (string) ($settings['ai_provider'] ?? 'gemini') : 'gemini';
-        $mcp_enabled = is_array($settings) && !empty($settings['mcp_enabled']);
-        ?>
+                                    ?>
                                 </a>
                             </td>
                         </tr>

@@ -62,7 +62,6 @@ final class Activator
         self::createTables();
         self::registerCapabilities();
         self::initializeDefaultOptions();
-        self::scheduleCronEvents();
 
         update_option('tablaswp_db_version', TABLASWP_DB_VERSION, false);
         update_option('tablaswp_version', TABLASWP_VERSION, false);
@@ -233,8 +232,6 @@ final class Activator
 
         // Contenedor de credenciales cifradas (inicialmente 100% vacío).
         $empty_credentials = [
-            'license_api_url'       => '',
-            'license_api_anon_key'  => '',
             'google_sheets_json'    => '',
             'airtable_api_key'      => '',
             'ai_api_key'            => '',

@@ -11,10 +11,9 @@
 
 ## Características Principales
 
-### 1. Seguridad Empresarial y Protección Anti-Copia / Anti-Nulled
-- **Bóveda de Credenciales Cifradas (`AES-256-CBC + HMAC-SHA256`):** Toda credencial externa (Google Sheets Service Account, Airtable API, Gemini/OpenAI API, Supabase License Key, perfiles de bases de datos externas y token MCP) se cifra en `wp_options` usando derivación HKDF-SHA256 sobre `AUTH_KEY` y `SECURE_AUTH_KEY` de WordPress. Cero credenciales ni datos semilla hardcodeados.
-- **Licencias Vinculadas por Dominio (`LicenseManager`):** Vinculación estricta con `home_url()` mediante `HMAC-SHA256`, detección de clonación (`domain_mismatch`), sesión local firmada con periodo de gracia de 48h y revalidación silenciosa periódica vía WP-Cron.
-- **Feature Flags y Proxy Remoto Firmado:** Control granular de módulos Premium y Addons + cabeceras autenticadas (`X-TWP-License`, `X-TWP-Domain`, `X-TWP-Signature`) para endpoints remotos de IA/plantillas.
+### 1. Seguridad Empresarial y Modo Abierto (Sin Licencia)
+- **Uso Abierto sin Licencia:** Todos los módulos Core, Gráficos, TablasWP AI, Endpoint MCP y los 5 Addons están habilitados de forma directa sin requerir activación de clave.
+- **Bóveda de Credenciales Cifradas (`AES-256-CBC + HMAC-SHA256`):** Toda credencial externa (Google Sheets Service Account, Airtable API, Gemini/OpenAI API, perfiles de bases de datos externas y token MCP) se cifra en `wp_options` usando derivación HKDF-SHA256 sobre `AUTH_KEY` y `SECURE_AUTH_KEY` de WordPress. Cero credenciales ni datos semilla hardcodeados.
 - **Blindaje WordPress:** `ABSPATH` guard en todos los archivos PHP, Nonces, capacidades RBAC granulares (`tablaswp_create_tables`, `tablaswp_edit_tables`, `tablaswp_edit_rows`, `tablaswp_manage_charts`, `tablaswp_use_ai`, `tablaswp_manage_addons`), sanitización/escape estricto y `$wpdb->prepare()`.
 
 ### 2. Motor de Fuentes de Datos
@@ -78,7 +77,7 @@ tablaswp/
    npm install
    npm run build:prod
    ```
-3. Configura tu licencia y credenciales cifradas en **TablasWP → Configuración y Licencia**.
+3. Configura tus credenciales cifradas opcionales (IA, Google Sheets, Airtable, MCP) en **TablasWP → Configuración**.
 
 ## Uso de Shortcodes
 
