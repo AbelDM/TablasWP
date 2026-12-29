@@ -111,16 +111,21 @@ final class ShortcodeRenderer
             && !empty($table['editable'])
             && (current_user_can('manage_options') || current_user_can('tablaswp_edit_tables') || current_user_can('tablaswp_edit_rows'));
 
+        $settings = is_array($table['settings'] ?? null) ? $table['settings'] : [];
+
         $client_config = [
             'tableId'       => (int) $table['id'],
             'title'         => (string) $table['title'],
+            'showTitle'     => !array_key_exists('show_title', $settings) || !empty($settings['show_title']),
             'skin'          => $skin,
             'serverSide'    => (bool) $table['server_side'],
             'editable'      => $can_edit_rows,
             'inlineEditing' => $can_edit_rows && !empty($table['inline_editing']),
             'responsive'    => (bool) $table['responsive'],
-            'perPage'       => (int) ($table['settings']['rows_per_page'] ?? 25),
-            'tableTools'    => $table['settings']['table_tools'] ?? ['copy', 'csv', 'txt', 'excel', 'json', 'print', 'pdf'],
+            'perPage'       => (int) ($settings['rows_per_page'] ?? 25),
+            'tableTools'    => $settings['table_tools'] ?? ['copy', 'csv', 'txt', 'excel', 'json', 'print'],
+            'texts'         => is_array($settings['texts'] ?? null) ? $settings['texts'] : [],
+            'styleConfig'   => is_array($settings['style_config'] ?? null) ? $settings['style_config'] : [],
             'columns'       => $table['columns'] ?? [],
             'restUrl'       => esc_url_raw(rest_url('tablaswp/v1')),
             'nonce'         => wp_create_nonce('wp_rest'),

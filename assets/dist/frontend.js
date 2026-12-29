@@ -1,8 +1,9 @@
 /**
- * TablasWP Frontend Runtime (Zero-Build ES6+):
- * Renderiza [tablaswp] (grilla interactiva, filtros, ordenamiento, paginación,
- * edición inline/modal, filas expandibles, totales, formato condicional y TableTools)
- * y [tablaswp_chart] (Chart.js, Google Charts, Highcharts y ApexCharts con sync en vivo).
+ * TablasWP Frontend Runtime v1.3.0 (Zero-Build ES6+):
+ * - Diseño compacto sin columna "+" ni filtros internos por columna
+ * - Título visible/ocultable, textos configurables, botones y skins personalizables
+ * - Impresión / PDF exclusiva de los datos de la tabla (iframe aislado)
+ * - Exportación CSV, TXT, Excel, JSON y Copiar + Edición Inline/Modal + Gráficos Multi-Motor
  */
 (function () {
   'use strict';
@@ -32,10 +33,7 @@
   function renderCellHtml(col, rawValue) {
     const str = String(rawValue ?? '');
     if (!str) return '';
-
-    if (str.includes('twp-woo-atc')) {
-      return str;
-    }
+    if (str.includes('twp-woo-atc')) return str;
 
     switch (col.column_type) {
       case 'email':
@@ -58,11 +56,7 @@
     const headers = columns.map((c) => `"${String(c.display_header || c.orig_header).replace(/"/g, '""')}"`);
     const lines = [headers.join(',')];
     rows.forEach((r) => {
-      lines.push(
-        columns
-          .map((c) => `"${stripTags(r[c.orig_header] ?? '').replace(/"/g, '""')}"`)
-          .join(',')
-      );
+      lines.push(columns.map((c) => `"${stripTags(r[c.orig_header] ?? '').replace(/"/g, '""')}"`).join(','));
     });
     const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
@@ -113,10 +107,139 @@
     URL.revokeObjectURL(a.href);
   }
 
+  /**
+   * Imprime o guarda como PDF ÚNICAMENTE los datos de la tabla mediante un iframe aislado
+   * (sin cabeceras, menús ni contenido del resto de la página de WordPress).
+   */
+  function printTableOnly(title, showTitle, columns, rows, totals) {
+    const th = columns.map((c) => `<th>${escHtml(c.display_header || c.orig_header)}</th>`).join('');
+    const tb = rows
+      .map((r) => `<tr>${columns.map((c) => `<td>${escHtml(stripTags(r[c.orig_header] ?? ''))}</td>`).join('')}</tr>`)
+      .join('');
+    const hasTotals = totals && Object.keys(totals).length > 0;
+    const tf = hasTotals
+      ? `<tfoot><tr>${columns
+          .map((c) => {
+            const t = totals[c.orig_header];
+            return `<td>${t ? escHtml(`${t.operation}: ${t.value}`) : ''}</td>`;
+          })
+          .join('')}</tr></tfoot>`
+      : '';
+
+    const docHtml = `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<title>${escHtml(title || 'Tabla')}</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 16px; }
+  h2 { margin: 0 0 12px 0; font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+  th { background: #f1f5f9; font-weight: 700; }
+  tbody tr:nth-child(even) { background: #f8fafc; }
+  tfoot td { background: #f1f5f9; font-weight: 700; }
+  @page { margin: 12mm; }
+</style>
+</head>
+<body>
+  ${showTitle && title ? `<h2>${escHtml(title)}</h2>` : ''}
+  <table>
+    <thead><tr>${th}</tr></thead>
+    <tbody>${tb}</tbody>
+    ${tf}
+  </table>
+</body>
+</html>`;
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const frameDoc = iframe.contentWindow.document;
+    frameDoc.open();
+    frameDoc.write(docHtml);
+    frameDoc.close();
+
+    setTimeout(() => {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+      setTimeout(() => iframe.remove(), 1200);
+    }, 120);
+  }
+
+  /**
+   * Aplica overrides visuales configurados por tabla (colores del skin, textos y botones).
+   */
+  function applyCustomStyles(container, styleConfig) {
+    if (!styleConfig || typeof styleConfig !== 'object') return;
+    const map = {
+      table_bg: '--twp-bg',
+      text_color: '--twp-text',
+      header_bg: '--twp-header-bg',
+      header_text: '--twp-header-text',
+      row_hover_bg: '--twp-row-hover',
+      border_color: '--twp-border',
+      accent_color: '--twp-accent',
+      title_color: '--twp-title-color',
+      title_weight: '--twp-title-weight',
+      btn_bg: '--twp-btn-bg',
+      btn_color: '--twp-btn-color',
+      btn_border: '--twp-btn-border',
+      btn_hover_bg: '--twp-btn-hover-bg',
+      btn_hover_color: '--twp-btn-hover-color',
+      btn_weight: '--twp-btn-weight',
+    };
+
+    Object.entries(map).forEach(([key, cssVar]) => {
+      if (styleConfig[key]) {
+        container.style.setProperty(cssVar, String(styleConfig[key]));
+      }
+    });
+
+    if (styleConfig.title_size) container.style.setProperty('--twp-title-size', `${Number(styleConfig.title_size)}px`);
+    if (styleConfig.text_size) container.style.setProperty('--twp-text-size', `${Number(styleConfig.text_size)}px`);
+    if (styleConfig.btn_size) container.style.setProperty('--twp-btn-size', `${Number(styleConfig.btn_size)}px`);
+    if (styleConfig.btn_radius !== undefined && styleConfig.btn_radius !== '') {
+      container.style.setProperty('--twp-btn-radius', `${Number(styleConfig.btn_radius)}px`);
+    }
+    if (styleConfig.btn_density === 'compact') {
+      container.style.setProperty('--twp-btn-pad', '3px 8px');
+    } else if (styleConfig.btn_density === 'large') {
+      container.style.setProperty('--twp-btn-pad', '7px 14px');
+    } else if (styleConfig.btn_density === 'normal') {
+      container.style.setProperty('--twp-btn-pad', '5px 11px');
+    }
+  }
+
   /* =========================================================================
    * 1. MOTOR DE TABLAS FRONTEND ([tablaswp])
    * =======================================================================*/
   function mountTable(container, config) {
+    applyCustomStyles(container, config.styleConfig);
+
+    const tx = {
+      search_placeholder: 'Buscar...',
+      btn_copy: 'Copiar',
+      btn_csv: 'CSV',
+      btn_txt: 'TXT',
+      btn_excel: 'Excel',
+      btn_json: 'JSON',
+      btn_print: 'Imprimir / PDF',
+      btn_add_row: '+ Nueva fila',
+      empty_text: 'No se encontraron registros.',
+      prev_text: 'Anterior',
+      next_text: 'Siguiente',
+      ...(config.texts || {}),
+    };
+
+    const showTitle = config.showTitle !== false;
+
     const state = {
       columns: Array.isArray(config.columns) ? config.columns : [],
       rows: [],
@@ -127,10 +250,8 @@
       page: 1,
       perPage: Number(config.perPage) || 25,
       search: '',
-      filters: {},
       sortCol: '',
       sortDir: 'ASC',
-      expanded: {},
       loading: true,
       error: '',
       toast: '',
@@ -160,7 +281,6 @@
             search: state.search,
             sort_col: state.sortCol,
             sort_dir: state.sortDir,
-            filters: state.filters,
           }),
         });
         const payload = await res.json();
@@ -236,7 +356,7 @@
       backdrop.className = 'twp-modal-backdrop';
       backdrop.innerHTML = `
         <div class="twp-modal">
-          <h3 style="margin-top:0;">${row && row._row_id ? 'Editar fila' : 'Nueva fila'}</h3>
+          <h3 style="margin-top:0;">${row && row._row_id ? 'Editar fila' : escHtml(tx.btn_add_row)}</h3>
           <form class="twp-modal-form">
             ${cols
               .map(
@@ -247,7 +367,7 @@
               </div>`
               )
               .join('')}
-            <div class="twp-toolbar-actions" style="justify-content:flex-end;margin-top:1rem;">
+            <div class="twp-toolbar-actions" style="justify-content:flex-end;margin-top:0.9rem;">
               <button type="button" class="twp-btn twp-modal-cancel">Cancelar</button>
               <button type="submit" class="twp-btn twp-btn-primary">Guardar</button>
             </div>
@@ -277,9 +397,10 @@
 
     function render() {
       const visibleCols = getVisibleColumns();
-      const tools = Array.isArray(config.tableTools) ? config.tableTools : ['copy', 'csv', 'excel', 'print'];
+      const tools = Array.isArray(config.tableTools) ? config.tableTools : ['copy', 'csv', 'txt', 'excel', 'json', 'print'];
       const totalPages = Math.max(1, Math.ceil(state.filteredRecords / state.perPage));
       const hasTotals = Object.keys(state.totals).length > 0;
+      const colSpan = visibleCols.length + (config.editable ? 1 : 0);
 
       const styleTag = container.querySelector('style');
       const preservedStyle = styleTag ? styleTag.outerHTML : '';
@@ -287,16 +408,16 @@
       container.innerHTML = `${preservedStyle}
         <div class="twp-grid-root">
           <div class="twp-toolbar">
-            <h3 class="twp-title">${escHtml(config.title || '')}</h3>
+            ${showTitle ? `<h3 class="twp-title">${escHtml(config.title || '')}</h3>` : '<div></div>'}
             <div class="twp-toolbar-actions">
-              <input type="search" class="twp-input twp-global-search" placeholder="Buscar..." value="${escHtml(state.search)}" />
-              ${tools.includes('copy') ? '<button type="button" class="twp-btn twp-tool-copy">Copiar</button>' : ''}
-              ${tools.includes('csv') ? '<button type="button" class="twp-btn twp-tool-csv">CSV</button>' : ''}
-              ${tools.includes('txt') ? '<button type="button" class="twp-btn twp-tool-txt">TXT</button>' : ''}
-              ${tools.includes('excel') ? '<button type="button" class="twp-btn twp-tool-excel">Excel</button>' : ''}
-              ${tools.includes('json') ? '<button type="button" class="twp-btn twp-tool-json">JSON</button>' : ''}
-              ${tools.includes('print') || tools.includes('pdf') ? '<button type="button" class="twp-btn twp-tool-print">Imprimir / PDF</button>' : ''}
-              ${config.editable ? '<button type="button" class="twp-btn twp-btn-primary twp-add-row">+ Nueva fila</button>' : ''}
+              <input type="search" class="twp-input twp-global-search" placeholder="${escHtml(tx.search_placeholder)}" value="${escHtml(state.search)}" />
+              ${tools.includes('copy') ? `<button type="button" class="twp-btn twp-tool-copy">${escHtml(tx.btn_copy)}</button>` : ''}
+              ${tools.includes('csv') ? `<button type="button" class="twp-btn twp-tool-csv">${escHtml(tx.btn_csv)}</button>` : ''}
+              ${tools.includes('txt') ? `<button type="button" class="twp-btn twp-tool-txt">${escHtml(tx.btn_txt)}</button>` : ''}
+              ${tools.includes('excel') ? `<button type="button" class="twp-btn twp-tool-excel">${escHtml(tx.btn_excel)}</button>` : ''}
+              ${tools.includes('json') ? `<button type="button" class="twp-btn twp-tool-json">${escHtml(tx.btn_json)}</button>` : ''}
+              ${tools.includes('print') || tools.includes('pdf') ? `<button type="button" class="twp-btn twp-tool-print">${escHtml(tx.btn_print)}</button>` : ''}
+              ${config.editable ? `<button type="button" class="twp-btn twp-btn-primary twp-add-row">${escHtml(tx.btn_add_row)}</button>` : ''}
             </div>
           </div>
           ${state.toast ? `<div class="twp-alert">${escHtml(state.toast)}</div>` : ''}
@@ -305,7 +426,6 @@
             <table class="twp-table">
               <thead>
                 <tr>
-                  ${config.responsive ? '<th style="width:36px;"></th>' : ''}
                   ${visibleCols
                     .map((col) => {
                       const hide = Array.isArray(col.responsive_hide) ? col.responsive_hide.map((b) => `twp-hide-${b}`).join(' ') : '';
@@ -315,32 +435,17 @@
                     .join('')}
                   ${config.editable ? '<th class="twp-col-actions">Acciones</th>' : ''}
                 </tr>
-                <tr>
-                  ${config.responsive ? '<th></th>' : ''}
-                  ${visibleCols
-                    .map((col) => {
-                      const hide = Array.isArray(col.responsive_hide) ? col.responsive_hide.map((b) => `twp-hide-${b}`).join(' ') : '';
-                      if (col.filterable === false) return `<th class="${hide}"></th>`;
-                      return `<th class="${hide}"><input type="text" class="twp-input twp-col-filter" style="width:100%;box-sizing:border-box;" data-col="${escHtml(col.orig_header)}" placeholder="Filtrar..." value="${escHtml(state.filters[col.orig_header] || '')}" /></th>`;
-                    })
-                    .join('')}
-                  ${config.editable ? '<th class="twp-col-actions"></th>' : ''}
-                </tr>
               </thead>
               <tbody>
                 ${
                   state.loading
-                    ? `<tr><td colspan="${visibleCols.length + 2}">Cargando datos...</td></tr>`
+                    ? `<tr><td colspan="${colSpan}">Cargando datos...</td></tr>`
                     : state.rows.length === 0
-                      ? `<tr><td colspan="${visibleCols.length + 2}">No se encontraron registros.</td></tr>`
+                      ? `<tr><td colspan="${colSpan}">${escHtml(tx.empty_text)}</td></tr>`
                       : state.rows
                           .map((row, idx) => {
                             const fmt = state.formatting[idx] || {};
-                            const exp = Boolean(state.expanded[idx]);
                             let html = `<tr class="${escHtml(fmt.row_class || '')}">`;
-                            if (config.responsive) {
-                              html += `<td><button type="button" class="twp-expand-btn" data-expand="${idx}">${exp ? '−' : '+'}</button></td>`;
-                            }
                             visibleCols.forEach((col) => {
                               const key = col.orig_header;
                               const cellFmt = fmt.cells?.[key] || {};
@@ -357,11 +462,6 @@
                               html += `<td class="twp-col-actions"><button type="button" class="twp-btn twp-edit-row" data-idx="${idx}">Editar</button> <button type="button" class="twp-btn twp-del-row" data-id="${Number(row._row_id || 0)}">Eliminar</button></td>`;
                             }
                             html += '</tr>';
-                            if (config.responsive && exp) {
-                              html += `<tr class="twp-child-row"><td colspan="${visibleCols.length + 2}"><ul class="twp-child-list">${visibleCols
-                                .map((c) => `<li><strong>${escHtml(c.display_header || c.orig_header)}:</strong> ${renderCellHtml(c, row[c.orig_header])}</li>`)
-                                .join('')}</ul></td></tr>`;
-                            }
                             return html;
                           })
                           .join('')
@@ -369,7 +469,7 @@
               </tbody>
               ${
                 hasTotals
-                  ? `<tfoot><tr>${config.responsive ? '<td></td>' : ''}${visibleCols
+                  ? `<tfoot><tr>${visibleCols
                       .map((c) => {
                         const t = state.totals[c.orig_header];
                         return `<td>${t ? escHtml(`${t.operation}: ${t.value}`) : ''}</td>`;
@@ -385,9 +485,9 @@
               <select class="twp-input twp-per-page">
                 ${[10, 25, 50, 100].map((s) => `<option value="${s}" ${s === state.perPage ? 'selected' : ''}>${s} / pág</option>`).join('')}
               </select>
-              <button type="button" class="twp-btn twp-prev-page" ${state.page <= 1 ? 'disabled' : ''}>Anterior</button>
+              <button type="button" class="twp-btn twp-prev-page" ${state.page <= 1 ? 'disabled' : ''}>${escHtml(tx.prev_text)}</button>
               <span>Página ${state.page} de ${totalPages}</span>
-              <button type="button" class="twp-btn twp-next-page" ${state.page >= totalPages ? 'disabled' : ''}>Siguiente</button>
+              <button type="button" class="twp-btn twp-next-page" ${state.page >= totalPages ? 'disabled' : ''}>${escHtml(tx.next_text)}</button>
             </div>
           </div>
         </div>`;
@@ -402,14 +502,6 @@
         });
       }
 
-      container.querySelectorAll('.twp-col-filter').forEach((inp) => {
-        inp.addEventListener('input', (e) => {
-          state.filters[e.target.dataset.col] = e.target.value;
-          state.page = 1;
-          scheduleLoad();
-        });
-      });
-
       container.querySelectorAll('th.twp-sortable').forEach((th) => {
         th.addEventListener('click', () => {
           const col = th.dataset.sort;
@@ -421,14 +513,6 @@
           }
           state.page = 1;
           loadData();
-        });
-      });
-
-      container.querySelectorAll('.twp-expand-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const i = btn.dataset.expand;
-          state.expanded[i] = !state.expanded[i];
-          render();
         });
       });
 
@@ -465,7 +549,9 @@
       container.querySelector('.twp-tool-txt')?.addEventListener('click', () => exportTxt(visibleCols, state.rows, config.title));
       container.querySelector('.twp-tool-excel')?.addEventListener('click', () => exportExcel(visibleCols, state.rows, config.title));
       container.querySelector('.twp-tool-json')?.addEventListener('click', () => exportJson(visibleCols, state.rows, config.title));
-      container.querySelector('.twp-tool-print')?.addEventListener('click', () => window.print());
+      container.querySelector('.twp-tool-print')?.addEventListener('click', () =>
+        printTableOnly(config.title, showTitle, visibleCols, state.rows, state.totals)
+      );
       container.querySelector('.twp-add-row')?.addEventListener('click', () => openRowModal(null));
 
       container.querySelectorAll('.twp-edit-row').forEach((btn) => {

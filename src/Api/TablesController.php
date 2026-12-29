@@ -414,6 +414,13 @@ final class TablesController
             $this->tables->saveColumns($id, $columns);
         }
 
+        // Asegurar que la tabla con datos importados quede en modo editable local (simple).
+        $this->tables->update($id, [
+            'table_type'     => 'simple',
+            'editable'       => 1,
+            'inline_editing' => 1,
+        ]);
+
         $imported = 0;
         if ($mode === 'append') {
             foreach ($rows as $row) {

@@ -3,7 +3,7 @@
  * Plugin Name:       TablasWP
  * Plugin URI:        https://github.com/AbelDM/TablasWP
  * Description:       Plugin moderno de tablas dinámicas, gráficos interactivos, importación/exportación CSV/TXT/JSON/Excel, procesamiento Server-Side y Addons modulares para WordPress.
- * Version:           1.2.0
+ * Version:           1.3.0
  * Requires at least: 6.4
  * Requires PHP:      8.2
  * Author:            Abel Daza
@@ -24,7 +24,7 @@ if (!defined('ABSPATH')) {
 /**
  * Constantes globales del plugin.
  */
-define('TABLASWP_VERSION', '1.2.0');
+define('TABLASWP_VERSION', '1.3.0');
 define('TABLASWP_DB_VERSION', '1.0.0');
 define('TABLASWP_MIN_PHP', '8.2.0');
 define('TABLASWP_MIN_WP', '6.4');

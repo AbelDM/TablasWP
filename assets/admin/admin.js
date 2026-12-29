@@ -387,7 +387,14 @@
       responsive: true,
       cache_ttl: 0,
       auto_refresh: 0,
-      settings: { rows_per_page: cfg.defaultPerPage || 25, custom_css: '', table_tools: ['copy', 'csv', 'txt', 'excel', 'json', 'print'] },
+      settings: {
+        show_title: true,
+        rows_per_page: cfg.defaultPerPage || 25,
+        custom_css: '',
+        table_tools: ['copy', 'csv', 'txt', 'excel', 'json', 'print'],
+        texts: {},
+        style_config: {},
+      },
       columns: [
         { orig_header: 'nombre', display_header: 'Nombre', column_type: 'string', visible: true, sortable: true, filterable: true, editable: true, formula: '', calc_total: '' },
         { orig_header: 'categoria', display_header: 'Categoría', column_type: 'string', visible: true, sortable: true, filterable: true, editable: true, formula: '', calc_total: '' },
@@ -404,6 +411,9 @@
           if (!Array.isArray(table.columns)) table.columns = [];
           if (!table.source_config || typeof table.source_config !== 'object') table.source_config = {};
           if (!table.settings || typeof table.settings !== 'object') table.settings = {};
+          if (!table.settings.texts || typeof table.settings.texts !== 'object') table.settings.texts = {};
+          if (!table.settings.style_config || typeof table.settings.style_config !== 'object') table.settings.style_config = {};
+          if (table.settings.show_title === undefined) table.settings.show_title = true;
           await loadRows();
         } catch (err) {
           root.innerHTML = `<div class="twp-notice twp-notice-error">${esc(err.message)}</div>`;
@@ -657,11 +667,15 @@
                 ? `<div class="twp-notice twp-notice-info">Guarda primero la tabla con <strong>💾 Guardar Tabla</strong> para agregar y editar filas aquí.</div>`
                 : `
                   <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
-                    <button type="button" class="button button-primary" id="twp-admin-add-row">+ Agregar fila</button>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <button type="button" class="button button-primary" id="twp-admin-add-row">+ Agregar fila</button>
+                      <button type="button" class="button" id="twp-admin-save-all-rows">💾 Guardar todas las filas</button>
+                    </div>
                     <div style="display:flex;gap:6px;">
                       <button type="button" class="button twp-export-btn" data-fmt="csv">CSV</button>
                       <button type="button" class="button twp-export-btn" data-fmt="txt">TXT</button>
                       <button type="button" class="button twp-export-btn" data-fmt="excel">Excel</button>
+                      <button type="button" class="button twp-export-btn" data-fmt="json">JSON</button>
                     </div>
                   </div>
                   <div style="overflow-x:auto;">
@@ -703,9 +717,16 @@
 
           ${
             activeTab === 'design'
-              ? `
-            <label style="display:block;font-weight:700;font-size:13px;margin-bottom:8px;">Skin Visual (7 temas profesionales)</label>
-            <div class="twp-skin-grid" style="margin-bottom:20px;">
+              ? (() => {
+                  const st = table.settings.style_config || {};
+                  const tx = table.settings.texts || {};
+                  const showTitle = table.settings.show_title !== false;
+                  return `
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+              <label style="font-weight:700;font-size:13.5px;margin:0;">1. Skin Visual Base (7 temas configurables)</label>
+              <button type="button" class="button button-small" id="twp-reset-skin-colors">Restablecer colores del Skin</button>
+            </div>
+            <div class="twp-skin-grid" style="margin-bottom:18px;">
               ${SKIN_META.map(
                 (sk) => `
                 <button type="button" class="twp-skin-card ${table.skin === sk.id ? 'is-selected' : ''}" data-pick-skin="${sk.id}">
@@ -714,6 +735,76 @@
                 </button>`
               ).join('')}
             </div>
+
+            <h3 style="margin:18px 0 10px;font-size:14px;">2. Personalización de Colores del Skin</h3>
+            <div class="twp-form-grid" style="margin-bottom:18px;">
+              <div class="twp-field"><label>Fondo encabezado</label><input type="color" data-style="header_bg" value="${esc(st.header_bg || '#1976d2')}" /></div>
+              <div class="twp-field"><label>Texto encabezado</label><input type="color" data-style="header_text" value="${esc(st.header_text || '#ffffff')}" /></div>
+              <div class="twp-field"><label>Fondo tabla</label><input type="color" data-style="table_bg" value="${esc(st.table_bg || '#ffffff')}" /></div>
+              <div class="twp-field"><label>Color texto filas</label><input type="color" data-style="text_color" value="${esc(st.text_color || '#1e293b')}" /></div>
+              <div class="twp-field"><label>Hover de fila</label><input type="color" data-style="row_hover_bg" value="${esc(st.row_hover_bg || '#f0f9ff')}" /></div>
+              <div class="twp-field"><label>Color bordes</label><input type="color" data-style="border_color" value="${esc(st.border_color || '#e2e8f0')}" /></div>
+              <div class="twp-field"><label>Color acento principal</label><input type="color" data-style="accent_color" value="${esc(st.accent_color || '#2563eb')}" /></div>
+            </div>
+
+            <h3 style="margin:18px 0 10px;font-size:14px;">3. Título y Tipografía</h3>
+            <div class="twp-form-grid" style="margin-bottom:18px;">
+              <div class="twp-field">
+                <label>Visibilidad del título</label>
+                <label><input type="checkbox" id="twp-f-showtitle" ${showTitle ? 'checked' : ''} /> Mostrar título de la tabla en Frontend</label>
+              </div>
+              <div class="twp-field"><label>Color del título</label><input type="color" data-style="title_color" value="${esc(st.title_color || '#0f172a')}" /></div>
+              <div class="twp-field"><label>Tamaño título (px)</label><input type="number" min="12" max="36" data-style="title_size" value="${esc(st.title_size || 16)}" /></div>
+              <div class="twp-field">
+                <label>Grosor del título</label>
+                <select data-style="title_weight">
+                  ${['400', '500', '600', '700', '800'].map((w) => `<option value="${w}" ${(st.title_weight || '700') === w ? 'selected' : ''}>${w}</option>`).join('')}
+                </select>
+              </div>
+              <div class="twp-field"><label>Tamaño texto tabla (px)</label><input type="number" min="10" max="22" data-style="text_size" value="${esc(st.text_size || 13)}" /></div>
+            </div>
+
+            <h3 style="margin:18px 0 10px;font-size:14px;">4. Estilo de Botones (Colores, Tamaño, Grosor y Hover)</h3>
+            <div class="twp-form-grid" style="margin-bottom:18px;">
+              <div class="twp-field"><label>Fondo botón</label><input type="color" data-style="btn_bg" value="${esc(st.btn_bg || '#ffffff')}" /></div>
+              <div class="twp-field"><label>Texto botón</label><input type="color" data-style="btn_color" value="${esc(st.btn_color || '#1e293b')}" /></div>
+              <div class="twp-field"><label>Borde botón</label><input type="color" data-style="btn_border" value="${esc(st.btn_border || '#cbd5e1')}" /></div>
+              <div class="twp-field"><label>Fondo Hover botón</label><input type="color" data-style="btn_hover_bg" value="${esc(st.btn_hover_bg || '#0284c7')}" /></div>
+              <div class="twp-field"><label>Texto Hover botón</label><input type="color" data-style="btn_hover_color" value="${esc(st.btn_hover_color || '#ffffff')}" /></div>
+              <div class="twp-field"><label>Tamaño fuente botón (px)</label><input type="number" min="10" max="20" data-style="btn_size" value="${esc(st.btn_size || 12)}" /></div>
+              <div class="twp-field">
+                <label>Grosor texto botón</label>
+                <select data-style="btn_weight">
+                  ${['400', '500', '600', '700'].map((w) => `<option value="${w}" ${(st.btn_weight || '600') === w ? 'selected' : ''}>${w}</option>`).join('')}
+                </select>
+              </div>
+              <div class="twp-field">
+                <label>Tamaño / Espaciado botón</label>
+                <select data-style="btn_density">
+                  <option value="compact" ${(st.btn_density || 'compact') === 'compact' ? 'selected' : ''}>Compacto</option>
+                  <option value="normal" ${st.btn_density === 'normal' ? 'selected' : ''}>Normal</option>
+                  <option value="large" ${st.btn_density === 'large' ? 'selected' : ''}>Amplio</option>
+                </select>
+              </div>
+              <div class="twp-field"><label>Borde redondeado (px)</label><input type="number" min="0" max="24" data-style="btn_radius" value="${esc(st.btn_radius ?? 6)}" /></div>
+            </div>
+
+            <h3 style="margin:18px 0 10px;font-size:14px;">5. Textos y Etiquetas Configurables</h3>
+            <div class="twp-form-grid" style="margin-bottom:18px;">
+              <div class="twp-field"><label>Placeholder buscador</label><input type="text" data-tx="search_placeholder" value="${esc(tx.search_placeholder || 'Buscar...')}" /></div>
+              <div class="twp-field"><label>Botón Copiar</label><input type="text" data-tx="btn_copy" value="${esc(tx.btn_copy || 'Copiar')}" /></div>
+              <div class="twp-field"><label>Botón CSV</label><input type="text" data-tx="btn_csv" value="${esc(tx.btn_csv || 'CSV')}" /></div>
+              <div class="twp-field"><label>Botón TXT</label><input type="text" data-tx="btn_txt" value="${esc(tx.btn_txt || 'TXT')}" /></div>
+              <div class="twp-field"><label>Botón Excel</label><input type="text" data-tx="btn_excel" value="${esc(tx.btn_excel || 'Excel')}" /></div>
+              <div class="twp-field"><label>Botón JSON</label><input type="text" data-tx="btn_json" value="${esc(tx.btn_json || 'JSON')}" /></div>
+              <div class="twp-field"><label>Botón Imprimir / PDF</label><input type="text" data-tx="btn_print" value="${esc(tx.btn_print || 'Imprimir / PDF')}" /></div>
+              <div class="twp-field"><label>Botón Nueva fila</label><input type="text" data-tx="btn_add_row" value="${esc(tx.btn_add_row || '+ Nueva fila')}" /></div>
+              <div class="twp-field"><label>Texto sin registros</label><input type="text" data-tx="empty_text" value="${esc(tx.empty_text || 'No se encontraron registros.')}" /></div>
+              <div class="twp-field"><label>Botón Anterior</label><input type="text" data-tx="prev_text" value="${esc(tx.prev_text || 'Anterior')}" /></div>
+              <div class="twp-field"><label>Botón Siguiente</label><input type="text" data-tx="next_text" value="${esc(tx.next_text || 'Siguiente')}" /></div>
+            </div>
+
+            <h3 style="margin:18px 0 10px;font-size:14px;">6. Comportamiento y CSS Personalizado</h3>
             <div class="twp-form-grid">
               <div class="twp-field"><label>Filas por página</label><input type="number" min="5" max="200" id="twp-f-perpage" value="${esc(table.settings?.rows_per_page || 25)}" /></div>
               <div class="twp-field"><label>Caché TTL (segundos)</label><input type="number" min="0" id="twp-f-cache" value="${esc(table.cache_ttl || 0)}" /></div>
@@ -723,13 +814,13 @@
                 <label><input type="checkbox" id="twp-f-editable" ${table.editable ? 'checked' : ''} /> Edición en Frontend</label>
                 <label><input type="checkbox" id="twp-f-inline" ${table.inline_editing ? 'checked' : ''} /> Edición Inline (doble clic)</label>
                 <label><input type="checkbox" id="twp-f-useronly" ${table.user_only_rows ? 'checked' : ''} /> Cada usuario solo ve/edita sus filas</label>
-                <label><input type="checkbox" id="twp-f-responsive" ${table.responsive !== false ? 'checked' : ''} /> Diseño responsivo con filas expandibles</label>
               </div>
             </div>
             <div class="twp-field" style="margin-top:14px;">
-              <label>CSS Personalizado</label>
-              <textarea rows="4" class="code" id="twp-f-css">${esc(table.settings?.custom_css || '')}</textarea>
-            </div>`
+              <label>CSS Personalizado adicional</label>
+              <textarea rows="3" class="code" id="twp-f-css">${esc(table.settings?.custom_css || '')}</textarea>
+            </div>`;
+                })()
               : ''
           }
 
@@ -757,6 +848,7 @@
           prevEl.dataset.config = JSON.stringify({
             tableId,
             title: table.title,
+            showTitle: table.settings?.show_title !== false,
             skin: table.skin,
             serverSide: Boolean(table.server_side),
             editable: Boolean(table.editable),
@@ -764,6 +856,8 @@
             responsive: table.responsive !== false,
             perPage: Number(table.settings?.rows_per_page || 25),
             tableTools: ['copy', 'csv', 'txt', 'excel', 'json', 'print'],
+            texts: table.settings?.texts || {},
+            styleConfig: table.settings?.style_config || {},
             columns: table.columns,
             restUrl: REST,
             nonce: NONCE,
@@ -908,6 +1002,29 @@
       root.querySelectorAll('[data-row-key]').forEach((el) => {
         el.addEventListener('input', (e) => (rowsList[Number(el.dataset.rowIdx)][el.dataset.rowKey] = e.target.value));
       });
+      root.querySelector('#twp-admin-save-all-rows')?.addEventListener('click', async (e) => {
+        e.target.disabled = true;
+        try {
+          const cleanRows = rowsList.map((r) => {
+            const copy = { ...r };
+            delete copy._row_id;
+            delete copy._row_index;
+            return copy;
+          });
+          await api(`/tables/${tableId}/import`, {
+            method: 'POST',
+            body: JSON.stringify({ mode: 'replace', columns: [], rows: cleanRows }),
+          });
+          await loadRows();
+          render();
+          showNotice(root, `Todas las filas (${cleanRows.length}) guardadas correctamente.`, 'success');
+        } catch (err) {
+          showNotice(root, err.message, 'error');
+        } finally {
+          e.target.disabled = false;
+        }
+      });
+
       root.querySelectorAll('.twp-admin-save-row').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const r = { ...rowsList[Number(btn.dataset.idx)] };
@@ -934,6 +1051,24 @@
         card.addEventListener('click', () => {
           table.skin = card.dataset.pickSkin;
           render();
+        });
+      });
+      root.querySelector('#twp-reset-skin-colors')?.addEventListener('click', () => {
+        table.settings.style_config = {};
+        render();
+        showNotice(root, 'Colores restablecidos al Skin predeterminado. Haz clic en Guardar Tabla para aplicar.', 'info');
+      });
+      root.querySelector('#twp-f-showtitle')?.addEventListener('change', (e) => (table.settings.show_title = e.target.checked));
+      root.querySelectorAll('[data-style]').forEach((el) => {
+        el.addEventListener('input', (e) => {
+          if (!table.settings.style_config) table.settings.style_config = {};
+          table.settings.style_config[el.dataset.style] = e.target.value;
+        });
+      });
+      root.querySelectorAll('[data-tx]').forEach((el) => {
+        el.addEventListener('input', (e) => {
+          if (!table.settings.texts) table.settings.texts = {};
+          table.settings.texts[el.dataset.tx] = e.target.value;
         });
       });
       root.querySelector('#twp-f-perpage')?.addEventListener('input', (e) => (table.settings.rows_per_page = Number(e.target.value) || 25));
