@@ -165,6 +165,7 @@ final class Plugin
 
         if (is_admin()) {
             add_action('admin_menu', [$this, 'registerAdminMenu']);
+            add_action('admin_enqueue_scripts', [$this, 'enqueueAdminAssets']);
             add_action('admin_post_tablaswp_save_credentials', [$this, 'handleSaveCredentials']);
             add_action('admin_post_tablaswp_save_ai_mcp', [$this, 'handleSaveAiMcpSettings']);
             add_action('admin_post_tablaswp_toggle_addon', [$this, 'handleToggleAddon']);
@@ -262,6 +263,42 @@ final class Plugin
 
         add_submenu_page(
             'tablaswp',
+            __('Todas las Tablas', 'tablaswp'),
+            __('Todas las Tablas', 'tablaswp'),
+            'manage_options',
+            'tablaswp',
+            [$this, 'renderDashboardPage']
+        );
+
+        add_submenu_page(
+            'tablaswp',
+            __('Crear / Editar Tabla', 'tablaswp'),
+            __('Crear Tabla', 'tablaswp'),
+            'manage_options',
+            'tablaswp-editor',
+            [$this, 'renderEditorPage']
+        );
+
+        add_submenu_page(
+            'tablaswp',
+            __('Gráficos (Charts)', 'tablaswp'),
+            __('Gráficos', 'tablaswp'),
+            'manage_options',
+            'tablaswp-charts',
+            [$this, 'renderChartsPage']
+        );
+
+        add_submenu_page(
+            'tablaswp',
+            __('TablasWP AI', 'tablaswp'),
+            __('TablasWP AI', 'tablaswp'),
+            'manage_options',
+            'tablaswp-ai',
+            [$this, 'renderAiPage']
+        );
+
+        add_submenu_page(
+            'tablaswp',
             __('Addons Modulares', 'tablaswp'),
             __('Addons', 'tablaswp'),
             'manage_options',
@@ -286,6 +323,30 @@ final class Plugin
             'tablaswp-about',
             [$this, 'renderAboutPage']
         );
+    }
+
+    /**
+     * Encola los estilos y scripts del constructor visual en las pantallas de TablasWP.
+     */
+    public function enqueueAdminAssets(string $hook_suffix): void
+    {
+        if (!str_contains($hook_suffix, 'tablaswp')) {
+            return;
+        }
+
+        wp_enqueue_style('tablaswp-admin', TABLASWP_URL . 'assets/admin/admin.css', [], TABLASWP_VERSION);
+        wp_enqueue_script('tablaswp-admin', TABLASWP_URL . 'assets/admin/admin.js', [], TABLASWP_VERSION, true);
+
+        if (str_contains($hook_suffix, 'tablaswp-charts')) {
+            wp_enqueue_script('tablaswp-chart-engine-chartjs', 'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js', [], TABLASWP_VERSION, true);
+            wp_enqueue_script('tablaswp-frontend-preview', TABLASWP_URL . 'assets/dist/frontend.js', ['tablaswp-chart-engine-chartjs'], TABLASWP_VERSION, true);
+        }
+
+        wp_localize_script('tablaswp-admin', 'TablasWPAdmin', [
+            'restUrl'  => esc_url_raw(rest_url('tablaswp/v1')),
+            'nonce'    => wp_create_nonce('wp_rest'),
+            'adminUrl' => esc_url_raw(admin_url()),
+        ]);
     }
 
     /**
@@ -407,30 +468,71 @@ final class Plugin
     }
 
     /**
-     * Pantalla principal de TablasWP.
+     * Pantalla principal: Todas las Tablas (interfaz interactiva completa).
      */
     public function renderDashboardPage(): void
     {
         if (!current_user_can('manage_options')) {
             return;
         }
+        $this->renderAdminShell(__('TablasWP — Todas las Tablas', 'tablaswp'), 'tables');
+    }
 
-        $tables_list = $this->tables->list(['per_page' => 20]);
+    /**
+     * Pantalla: Constructor / Editor de Tablas (Fuentes, Columnas, Hoja de Cálculo y Skins).
+     */
+    public function renderEditorPage(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $this->renderAdminShell(__('TablasWP — Constructor de Tablas', 'tablaswp'), 'editor');
+    }
+
+    /**
+     * Pantalla: Constructor y Listado de Gráficos (Charts).
+     */
+    public function renderChartsPage(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $this->renderAdminShell(__('TablasWP — Gráficos Dinámicos', 'tablaswp'), 'charts');
+    }
+
+    /**
+     * Pantalla: Asistente TablasWP AI (Generar Tabla, SQL y Gráficos con borrador).
+     */
+    public function renderAiPage(): void
+    {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $this->renderAdminShell(__('TablasWP AI — Asistente Inteligente', 'tablaswp'), 'ai');
+    }
+
+    /**
+     * Contenedor común para las pantallas SPA del administrador.
+     */
+    private function renderAdminShell(string $heading, string $screen): void
+    {
         ?>
-        <div class="wrap">
-            <h1 style="display:flex;align-items:center;gap:10px;">
-                <img src="<?php echo esc_url(TABLASWP_URL . 'assets/images/icon.svg'); ?>" alt="TablasWP" width="32" height="32" style="border-radius:6px;" />
-                <?php esc_html_e('TablasWP — Panel Principal', 'tablaswp'); ?>
-            </h1>
-            <p>
-                <?php
-                printf(
-                    /* translators: %d: Total tables count */
-                    esc_html__('Tablas registradas: %d · Modo abierto activo (todos los módulos, gráficos, IA, MCP y Addons habilitados sin licencia).', 'tablaswp'),
-                    (int) $tables_list['total']
-                );
-                ?>
-            </p>
+        <div class="wrap twp-admin-wrap">
+            <div class="twp-admin-header">
+                <div class="twp-admin-brand">
+                    <img src="<?php echo esc_url(TABLASWP_URL . 'assets/images/icon.svg'); ?>" alt="TablasWP" />
+                    <div>
+                        <h1><?php echo esc_html($heading); ?></h1>
+                        <span style="color:#64748b;font-size:12px;">TablasWP v<?php echo esc_html(TABLASWP_VERSION); ?> · <?php echo esc_html(TABLASWP_AUTHOR); ?></span>
+                    </div>
+                </div>
+                <div>
+                    <a href="<?php echo esc_url(admin_url('admin.php?page=tablaswp-editor')); ?>" class="button button-primary"><?php esc_html_e('+ Nueva Tabla', 'tablaswp'); ?></a>
+                    <a href="<?php echo esc_url(admin_url('admin.php?page=tablaswp-charts')); ?>" class="button"><?php esc_html_e('Gráficos', 'tablaswp'); ?></a>
+                    <a href="<?php echo esc_url(admin_url('admin.php?page=tablaswp-ai')); ?>" class="button"><?php esc_html_e('TablasWP AI', 'tablaswp'); ?></a>
+                </div>
+            </div>
+            <div id="tablaswp-admin-app" data-screen="<?php echo esc_attr($screen); ?>"></div>
         </div>
         <?php
     }

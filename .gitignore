@@ -2,8 +2,7 @@
 /vendor/
 /node_modules/
 
-# Compilados y empaquetados de producción
-/assets/dist/
+# Compilados y empaquetados temporales
 /build/
 /releases/
 *.zip

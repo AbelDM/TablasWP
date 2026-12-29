@@ -1,0 +1,195 @@
+/**
+ * TablasWP — Estilos del Panel Administrativo (Constructor de Tablas, Gráficos e IA)
+ */
+
+.twp-admin-wrap {
+  max-width: 1280px;
+}
+
+.twp-admin-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 12px 0 18px;
+  padding: 16px 20px;
+  background: #ffffff;
+  border: 1px solid #dcdcde;
+  border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+}
+
+.twp-admin-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.twp-admin-brand img {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+}
+
+.twp-admin-brand h1 {
+  margin: 0;
+  padding: 0;
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.twp-admin-card {
+  background: #ffffff;
+  border: 1px solid #dcdcde;
+  border-radius: 10px;
+  padding: 20px;
+  margin-bottom: 18px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+}
+
+.twp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid #dcdcde;
+  margin-bottom: 18px;
+  padding-bottom: 8px;
+}
+
+.twp-tab-btn {
+  padding: 8px 14px;
+  border: 1px solid #dcdcde;
+  border-radius: 6px;
+  background: #f6f7f7;
+  color: #1d2327;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.twp-tab-btn.is-active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.twp-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.twp-field label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 5px;
+  font-size: 13px;
+}
+
+.twp-field input[type="text"],
+.twp-field input[type="url"],
+.twp-field input[type="number"],
+.twp-field select,
+.twp-field textarea {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.twp-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #e0f2fe;
+  color: #0369a1;
+  text-transform: uppercase;
+}
+
+.twp-shortcode-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f1f5f9;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+}
+
+.twp-shortcode-box code {
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+}
+
+.twp-notice {
+  padding: 10px 14px;
+  border-radius: 6px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+
+.twp-notice-success {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.twp-notice-error {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.twp-notice-info {
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+}
+
+.twp-spreadsheet-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+}
+
+.twp-spreadsheet-table th,
+.twp-spreadsheet-table td {
+  border: 1px solid #dcdcde;
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.twp-spreadsheet-table th {
+  background: #f8fafc;
+  font-weight: 600;
+}
+
+.twp-spreadsheet-table input,
+.twp-spreadsheet-table select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.twp-split-layout {
+  display: grid;
+  grid-template-columns: minmax(340px, 1fr) minmax(360px, 1.15fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .twp-split-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.twp-chart-preview-box {
+  min-height: 360px;
+  padding: 16px;
+  background: #ffffff;
+  border: 1px solid #dcdcde;
+  border-radius: 10px;
+}
